@@ -1,3 +1,7 @@
+# Infoseek (IT4863, group N1)
+
+This repository has the crawler (this folder) and the search engine built on its pages ([`search-engine/`](search-engine/README.md), live at https://infoseek.lattana.me). CI/CD: [`deploy/README.md`](deploy/README.md).
+
 # IR crawler (IT4863) — Scrapy
 
 Three spiders for the IT4863 Information Retrieval assignments:
