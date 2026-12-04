@@ -1,0 +1,55 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      rebuild_index:
+        description: "Rebuild the Elasticsearch index after deploying (about 2 minutes)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            search-engine/requirements.txt
+      - name: Install
+        run: pip install -r requirements.txt -r search-engine/requirements.txt pytest
+      - name: Crawler and search engine tests
+        run: python -m pytest -q tests search-engine/tests
+      - name: Web pages' JavaScript parses
+        run: |
+          for f in search-engine/ui.html search-engine/judge.html; do
+            python -c "import re,sys; print(re.search(r'<script>(.*)</script>', open(sys.argv[1]).read(), re.S).group(1))" "$f" > /tmp/page.js
+            node --check /tmp/page.js && echo "$f OK"
+          done
+
+  deploy:
+    name: Deploy to infinity-server
+    needs: test
+    # main after every push; any branch when started by hand from the Actions tab
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: [self-hosted, infinity-server]
+    concurrency:
+      group: deploy-infoseek
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy
+        run: bash deploy/deploy.sh
+        env:
+          REBUILD_INDEX: ${{ inputs.rebuild_index || 'false' }}

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infoseek · Tìm kiếm thông tin Bách khoa</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #ffffff; --bg2: #f5f7fb; --line: #e3e7ef; --text: #1d2433; --muted: #5d6779; --faint: #8b93a3;
+    --brand: #2f4ac4; --brand-soft: #e9edfc; --link: #2338a8; --visited: #6a3fb5;
+    --mark: #fff1b8; --up: #127a46; --down: #b3261e; --shadow: 0 1px 3px rgba(20, 30, 60, .08), 0 4px 16px rgba(20, 30, 60, .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --bg2: #1a1f29; --line: #2a3140; --text: #e6e9f0; --muted: #a3abba; --faint: #7a8396;
+      --brand: #7d93ff; --brand-soft: #222a45; --link: #9db0ff; --visited: #c3a6ff;
+      --mark: #5a4a12; --up: #5fd09a; --down: #ff8a80; --shadow: 0 1px 3px rgba(0, 0, 0, .4);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  a { color: var(--link); }
+  button, select, input { font: inherit; color: inherit; }
+
+  /* ---------- search box ---------- */
+  .box { position: relative; display: flex; align-items: center; background: var(--bg); border: 1px solid var(--line);
+         border-radius: 28px; box-shadow: var(--shadow); padding: 0 6px 0 18px; height: 52px; }
+  .box:focus-within { border-color: var(--brand); }
+  .box svg.lens { flex: none; width: 18px; height: 18px; color: var(--faint); }
+  .box input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 17px; padding: 0 12px; height: 100%; min-width: 0; }
+  .box .clear { border: 0; background: none; color: var(--faint); font-size: 22px; cursor: pointer; padding: 0 8px; display: none; }
+  .box.has-text .clear { display: block; }
+  .box .go { border: 0; background: var(--brand); color: #fff; border-radius: 22px; height: 40px; padding: 0 20px; font-weight: 600; cursor: pointer; }
+  .box .go:hover { filter: brightness(1.1); }
+  .sugg { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg); border: 1px solid var(--line); border-radius: 14px;
+          box-shadow: var(--shadow); padding: 6px 0; z-index: 20; display: none; }
+  .sugg div { padding: 8px 18px; cursor: pointer; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sugg div.on, .sugg div:hover { background: var(--bg2); }
+
+  /* ---------- home ---------- */
+  #home { min-height: 100vh; display: flex; flex-direction: column; }
+  #home main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 16px 12vh; }
+  .wordmark { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  .wordmark img { width: 64px; height: 64px; }
+  .wordmark h1 { margin: 0; font-size: 56px; letter-spacing: -2px; font-weight: 800; }
+  .wordmark h1 span, .brand .wm span { color: var(--brand); }
+  .tagline { color: var(--muted); margin: 0 0 28px; text-align: center; }
+  #home .box { width: min(640px, 100%); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 20px; max-width: 640px; }
+  .chip { border: 1px solid var(--line); background: var(--bg2); border-radius: 18px; padding: 6px 14px; font-size: 14px; cursor: pointer; }
+  .chip:hover { border-color: var(--brand); color: var(--brand); }
+  .stats-home { margin-top: 28px; color: var(--faint); font-size: 13px; }
+  footer { color: var(--faint); font-size: 13px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--bg2);
+           display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  footer a { color: var(--muted); }
+
+  /* ---------- results ---------- */
+  #results { display: none; min-height: 100vh; flex-direction: column; }
+  header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: center; gap: 20px; padding: 14px 24px 10px; }
+  .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--text); font-weight: 800; font-size: 22px; letter-spacing: -.5px; width: 132px; flex: none; }
+  .brand img { width: 32px; height: 32px; }
+  .top .box { flex: 1; max-width: 680px; height: 46px; }
+  .top .box .go { height: 36px; }
+  .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 24px 10px 176px; font-size: 14px; color: var(--muted); }
+  .tools select { border: 1px solid var(--line); background: var(--bg2); border-radius: 8px; padding: 5px 8px; max-width: 280px; }
+  .tools select:disabled { opacity: .5; }
+  .tools label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .wrap { flex: 1; padding: 8px 24px 40px 176px; }
+  .meta { color: var(--faint); font-size: 13px; margin: 6px 0 18px; }
+  .cols { display: grid; gap: 40px; grid-template-columns: minmax(0, 680px); }
+  .cols.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1300px; }
+  .colhead { font-size: 13px; font-weight: 600; color: var(--brand); background: var(--brand-soft); border-radius: 8px; padding: 6px 10px; margin-bottom: 16px; }
+  .colhead small { color: var(--muted); font-weight: 400; }
+  .hit { margin-bottom: 26px; }
+  .site { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .site .fav { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--bg2); border: 1px solid var(--line);
+               display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--brand); text-transform: uppercase; }
+  .site .path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .site .path b { color: var(--text); font-weight: 500; }
+  .hit h3 { margin: 4px 0; font-size: 19px; font-weight: 500; line-height: 1.3; }
+  .hit h3 a { text-decoration: none; }
+  .hit h3 a:hover { text-decoration: underline; }
+  .hit h3 a:visited { color: var(--visited); }
+  .snip { font-size: 14px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+  .snip .date { color: var(--faint); }
+  mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2px; }
+  .hit h3 mark { background: none; color: inherit; font-weight: 700; }
+  .badges { display: none; margin-top: 4px; gap: 10px; font-size: 12px; color: var(--faint); }
+  body.debug .badges { display: flex; }
+  .move.up { color: var(--up); } .move.down { color: var(--down); } .move.new { color: var(--brand); }
+  .pager { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .pager button { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; min-width: 38px; height: 36px; cursor: pointer; padding: 0 10px; }
+  .pager button.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
+  .pager button:disabled { opacity: .4; cursor: default; }
+  .empty { color: var(--muted); padding: 30px 0; line-height: 1.6; }
+  .loading { opacity: .5; transition: opacity .15s; }
+  @media (max-width: 900px) {
+    .top { flex-wrap: wrap; padding: 12px 14px 8px; gap: 10px; }
+    .top .box { max-width: none; flex: 1 1 100%; min-width: 0; }
+    .box input { width: 100%; }
+    .tools select { flex: 1 1 150px; max-width: 100%; min-width: 0; width: 100%; }
+    .tools label { flex: 1 1 40%; }
+    .tools, .wrap { padding-left: 14px; padding-right: 14px; }
+    .cols.two { grid-template-columns: 1fr; }
+    .wordmark h1 { font-size: 42px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<section id="home">
+  <main>
+    <div class="wordmark"><img src="/logo.svg" alt=""><h1>Info<span>seek</span></h1></div>
+    <p class="tagline">Tìm kiếm thông tin trên các trang web của Đại học Bách khoa Hà Nội</p>
+    <form class="box" id="f1" autocomplete="off">
+      <svg class="lens" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21" stroke-linecap="round"/></svg>
+      <input id="q1" type="text" placeholder="Bạn muốn tìm gì? vd: điểm chuẩn 2025, học phí, ký túc xá" aria-label="Tìm kiếm" autofocus>
+      <button type="button" class="clear" title="Xóa">×</button>
+      <button class="go">Tìm kiếm</button>
+      <div class="sugg"></div>
+    </form>
+    <div class="chips" id="chips"></div>
+    <div class="stats-home" id="statsHome"></div>
+  </main>
+  <footer>
+    <span><b>Infoseek</b> · Bài tập lớn IT4863 Tìm kiếm thông tin · Đại học Bách khoa Hà Nội</span>
+    <span><a href="/judge">Đánh giá kết quả</a></span>
+  </footer>
+</section>
+
+<!-- ============ RESULTS ============ -->
+<section id="results">
+  <header>
+    <div class="top">
+      <a class="brand" href="/" id="homeLink"><img src="/logo.svg" alt=""><span class="wm">Info<span>seek</span></span></a>
+      <form class="box" id="f2" autocomplete="off">
+        <svg class="lens" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21" stroke-linecap="round"/></svg>
+        <input id="q2" type="text" aria-label="Tìm kiếm">
+        <button type="button" class="clear" title="Xóa">×</button>
+        <button class="go">Tìm</button>
+        <div class="sugg"></div>
+      </form>
+    </div>
+    <div class="tools">
+      <select id="host" title="Chỉ tìm trong một trang"><option value="">Tất cả các trang</option></select>
+      <select id="run" title="Phương pháp xếp hạng"></select>
+      <label><input type="checkbox" id="cmp"> So sánh với</label>
+      <select id="run2" title="Phương pháp thứ hai"></select>
+      <label title="Hiện điểm số và thay đổi thứ hạng"><input type="checkbox" id="dbg"> Điểm số</label>
+    </div>
+  </header>
+  <div class="wrap">
+    <div class="meta" id="meta"></div>
+    <div class="cols" id="cols"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+  <footer>
+    <span><b>Infoseek</b> · Bài tập lớn IT4863 Tìm kiếm thông tin · Đại học Bách khoa Hà Nội</span>
+    <span><a href="/judge">Đánh giá kết quả</a></span>
+  </footer>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const fmt = n => n.toLocaleString('vi-VN');
+const PER_PAGE = 10, MAX_PAGES = 10;
+const EXAMPLES = ['điểm chuẩn 2025', 'học phí đại học chính quy', 'xét tuyển tài năng', 'kỳ thi đánh giá tư duy',
+                  'ký túc xá', 'học bổng tân sinh viên', 'tuyen sinh thac si', 'international admissions'];
+let RUNS = {};
+let state = {q: '', run: 'R4', run2: 'R1', cmp: false, host: '', page: 1};
+
+/* ---------- rendering ---------- */
+function siteLine(url, host) {
+  let path = '';
+  try {
+    path = decodeURIComponent(new URL(url).pathname).replace(/\/$/, '').split('/').filter(Boolean).slice(0, 3).join(' › ');
+  } catch (e) { /* keep empty */ }
+  const short = (host || '?').split('.')[0].slice(0, 3);
+  return `<div class="site"><span class="fav">${esc(short)}</span><span class="path"><b>${esc(host)}</b>${path ? ' › ' + esc(path) : ''}</span></div>`;
+}
+
+function dateVi(d) {
+  const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${+m[3]} thg ${+m[2]}, ${m[1]}` : '';
+}
+
+// otherIds: the other run's ids on this page (compare mode); shows how the rank moved
+function hitHtml(x, rank, otherIds, otherRun) {
+  const s = x._source, hl = x.highlight || {};
+  const title = hl.title ? hl.title[0] : esc(s.title || s.url);
+  // crawled text sometimes contains raw image URLs (logos); they are noise in a snippet
+  const snip = (hl.content ? hl.content.join(' … ') : esc((s.content || '').slice(0, 240)))
+    .replace(/https?:(\/|&#x2F;){2}\S+?\.(png|jpe?g|gif|svg|webp)\b/gi, ' ');  // ES's html encoder writes / as &#x2F;
+  const date = dateVi(s.published);
+  let move = '';
+  if (otherIds) {
+    const j = otherIds.indexOf(x._id), base = rank - (rank - 1) % PER_PAGE;  // first rank on this page
+    const other = j < 0 ? -1 : base + j;
+    if (other < 0) move = `<span class="move new">không có ở trang này của ${otherRun}</span>`;
+    else if (other > rank) move = `<span class="move up">▲ ${other - rank} so với ${otherRun}</span>`;
+    else if (other < rank) move = `<span class="move down">▼ ${rank - other} so với ${otherRun}</span>`;
+    else move = `<span class="move">= ${otherRun}</span>`;
+  }
+  return `<article class="hit">
+    ${siteLine(s.url, s.host)}
+    <h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${title}</a></h3>
+    <div class="snip">${date ? `<span class="date">${date} — </span>` : ''}${snip}</div>
+    <div class="badges"><span>#${rank}</span><span>điểm ${x._score.toFixed(2)}</span>${move}</div>
+  </article>`;
+}
+
+function renderPager(pages) {
+  if (pages <= 1) { $('pager').innerHTML = ''; return; }
+  let h = `<button data-p="${state.page - 1}" ${state.page === 1 ? 'disabled' : ''}>‹ Trước</button>`;
+  for (let p = 1; p <= pages; p++) h += `<button data-p="${p}" class="${p === state.page ? 'on' : ''}">${p}</button>`;
+  h += `<button data-p="${state.page + 1}" ${state.page >= pages ? 'disabled' : ''}>Sau ›</button>`;
+  $('pager').innerHTML = h;
+}
+
+/* ---------- api ---------- */
+async function api(path, params) {
+  const r = await fetch(path + (params ? '?' + new URLSearchParams(params) : ''));
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const searchRun = run => api('/api/search', {q: state.q, run, host: state.host, k: PER_PAGE, from: (state.page - 1) * PER_PAGE});
+
+/* ---------- views ---------- */
+function showHome() {
+  $('home').style.display = ''; $('results').style.display = 'none';
+  document.title = 'Infoseek · Tìm kiếm thông tin Bách khoa';
+  $('q1').focus();
+}
+
+async function showResults(push = true) {
+  $('home').style.display = 'none'; $('results').style.display = 'flex';
+  $('q2').value = state.q; $('q2').closest('.box').classList.toggle('has-text', !!state.q);
+  $('host').value = state.host; $('run').value = state.run; $('run2').value = state.run2;
+  $('cmp').checked = state.cmp; $('run2').disabled = !state.cmp;
+  document.title = `${state.q} · Infoseek`;
+  if (push) {
+    const p = {q: state.q, run: state.run};
+    if (state.host) p.host = state.host;
+    if (state.cmp) p.cmp = state.run2;
+    if (state.page > 1) p.page = state.page;
+    history.pushState(null, '', '?' + new URLSearchParams(p));
+  }
+  $('cols').classList.add('loading');
+  const runs = [state.run].concat(state.cmp ? [state.run2] : []);
+  const t0 = performance.now();
+  let res;
+  try {
+    res = await Promise.all(runs.map(searchRun));
+  } catch (e) {
+    $('cols').classList.remove('loading');
+    $('meta').textContent = 'Không kết nối được máy chủ tìm kiếm. Kiểm tra Elasticsearch và search.py serve đang chạy.';
+    $('cols').innerHTML = ''; $('pager').innerHTML = '';
+    return;
+  }
+  const secs = ((performance.now() - t0) / 1000).toFixed(2).replace('.', ',');
+  const main = res[0], total = main.total.value;
+  $('meta').textContent = `${main.total.relation === 'gte' ? 'Hơn' : 'Khoảng'} ${fmt(total)} kết quả (${secs} giây)`
+    + (state.host ? ` trong ${state.host}` : '');
+  $('cols').className = 'cols' + (state.cmp ? ' two' : '');
+  if (!main.hits.length) {
+    $('cols').innerHTML = `<div class="empty">Không tìm thấy kết quả nào cho <b>${esc(state.q)}</b>.<br>
+      Gợi ý: thử từ khóa khác, gõ không dấu, hoặc chọn "Tất cả các trang".</div>`;
+    $('pager').innerHTML = '';
+    return;
+  }
+  const ids = res.map(r => r.hits.map(h => h._id));
+  const first = (state.page - 1) * PER_PAGE + 1;
+  $('cols').innerHTML = res.map((r, i) => {
+    const run = runs[i], otherRun = state.cmp ? runs[1 - i] : null;
+    const head = state.cmp ? `<div class="colhead">${run} <small>· ${esc(RUNS[run] || '')}</small></div>` : '';
+    return `<div>${head}${r.hits.map((x, j) => hitHtml(x, first + j, otherRun && ids[1 - i], otherRun)).join('')}</div>`;
+  }).join('');
+  renderPager(Math.min(Math.ceil(total / PER_PAGE), MAX_PAGES));
+  window.scrollTo(0, 0);
+}
+
+/* ---------- search box + autocomplete ---------- */
+function wireBox(form, input) {
+  const list = form.querySelector('.sugg');
+  let items = [], sel = -1, timer, seq = 0;
+  const close = () => { list.style.display = 'none'; sel = -1; };
+  const paint = () => {
+    list.innerHTML = items.map((t, i) => `<div class="${i === sel ? 'on' : ''}" data-i="${i}">${esc(t)}</div>`).join('');
+    list.style.display = items.length && document.activeElement === input ? 'block' : 'none';
+  };
+  input.addEventListener('input', () => {
+    form.classList.toggle('has-text', !!input.value);
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const v = input.value.trim(), mine = ++seq;
+      const got = v.length >= 2 ? await api('/api/suggest', {q: v}).catch(() => []) : [];
+      if (mine === seq) { items = got; sel = -1; paint(); }
+    }, 150);
+  });
+  input.addEventListener('keydown', e => {
+    if (list.style.display !== 'block') return;
+    if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, items.length - 1); paint(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, -1); paint(); e.preventDefault(); }
+    else if (e.key === 'Escape') close();
+    else if (e.key === 'Enter' && sel >= 0) input.value = items[sel];
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  list.addEventListener('mousedown', e => {
+    const d = e.target.closest('[data-i]');
+    if (d) { e.preventDefault(); input.value = items[+d.dataset.i]; close(); form.requestSubmit(); }
+  });
+  form.querySelector('.clear').onclick = () => { input.value = ''; form.classList.remove('has-text'); close(); input.focus(); };
+  form.onsubmit = e => {
+    e.preventDefault(); close(); seq++;
+    const q = input.value.trim();
+    if (!q) return;
+    state.q = q; state.page = 1;
+    showResults();
+  };
+}
+
+function load() {
+  const p = new URLSearchParams(location.search);
+  if (!p.get('q')) { showHome(); return; }
+  state = {q: p.get('q'), run: p.get('run') || 'R4', run2: p.get('cmp') || 'R1', cmp: !!p.get('cmp'),
+           host: p.get('host') || '', page: +(p.get('page') || 1)};
+  showResults(false);
+}
+
+/* ---------- init ---------- */
+(async () => {
+  wireBox($('f1'), $('q1'));
+  wireBox($('f2'), $('q2'));
+  $('chips').innerHTML = EXAMPLES.map(q => `<button type="button" class="chip">${esc(q)}</button>`).join('');
+  $('chips').onclick = e => { const c = e.target.closest('.chip'); if (c) { state.q = c.textContent; state.page = 1; showResults(); } };
+  $('pager').onclick = e => { const b = e.target.closest('button[data-p]'); if (b && !b.disabled) { state.page = +b.dataset.p; showResults(); } };
+  $('homeLink').onclick = e => { e.preventDefault(); history.pushState(null, '', '/'); $('q1').value = ''; $('f1').classList.remove('has-text'); showHome(); };
+  for (const id of ['host', 'run', 'run2', 'cmp']) {
+    $(id).onchange = () => {
+      state.host = $('host').value; state.run = $('run').value; state.run2 = $('run2').value; state.cmp = $('cmp').checked;
+      state.page = 1; showResults();
+    };
+  }
+  $('dbg').onchange = () => document.body.classList.toggle('debug', $('dbg').checked);
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+      e.preventDefault(); ($('results').style.display === 'flex' ? $('q2') : $('q1')).focus();
+    }
+  });
+  window.onpopstate = load;
+
+  try {
+    RUNS = await api('/api/runs');
+    const opts = Object.entries(RUNS).map(([k, v]) => `<option value="${k}" title="${esc(v)}">${k} · ${esc(v.split(' (')[0])}</option>`).join('');
+    $('run').innerHTML = opts; $('run2').innerHTML = opts;
+    const hosts = await api('/api/hosts');
+    $('host').innerHTML += hosts.map(([h, n]) => `<option value="${esc(h)}">${esc(h)} (${fmt(n)})</option>`).join('');
+    const total = hosts.reduce((a, [, n]) => a + n, 0);
+    $('statsHome').textContent = `${fmt(total)} trang từ ${hosts.length} trang web *.hust.edu.vn`;
+  } catch (e) {
+    $('statsHome').textContent = 'Không kết nối được máy chủ tìm kiếm.';
+  }
+  load();
+})();
+</script>
+</body>
+</html>

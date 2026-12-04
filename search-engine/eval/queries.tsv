@@ -1,0 +1,31 @@
+qid	split	query	description
+q01	train	điểm chuẩn 2025	Điểm chuẩn trúng tuyển đại học chính quy năm 2025 của ĐHBK Hà Nội, theo ngành hoặc phương thức.
+q02	test	học phí đại học chính quy	Mức học phí các chương trình đại học chính quy (năm học gần đây).
+q03	train	xét tuyển tài năng	Quy chế, hướng dẫn hoặc kết quả của phương thức xét tuyển tài năng.
+q04	test	kỳ thi đánh giá tư duy	Thông tin về kỳ thi đánh giá tư duy (TSA): cấu trúc, lịch thi, đăng ký, cách dùng điểm.
+q05	train	chỉ tiêu tuyển sinh 2026	Chỉ tiêu tuyển sinh đại học năm 2026, theo ngành hoặc tổng.
+q06	test	phương thức tuyển sinh	Các phương thức tuyển sinh đại học (xét tuyển tài năng, điểm thi TSA, điểm thi THPT...).
+q07	train	tổ hợp xét tuyển	Các tổ hợp môn xét tuyển của các ngành.
+q08	test	học bổng tân sinh viên	Học bổng dành cho sinh viên mới trúng tuyển, điều kiện và mức học bổng.
+q09	train	ký túc xá sinh viên	Đăng ký, giá phòng, quy định ký túc xá cho sinh viên.
+q10	test	tuyển sinh thạc sĩ	Thông báo, điều kiện, lịch tuyển sinh trình độ thạc sĩ.
+q11	train	tuyển sinh nghiên cứu sinh	Thông báo, điều kiện, hồ sơ tuyển sinh trình độ tiến sĩ.
+q12	test	chương trình tiên tiến	Giới thiệu, ngành, học phí hoặc tuyển sinh các chương trình tiên tiến / ELITECH.
+q13	train	ngành khoa học máy tính	Giới thiệu ngành Khoa học máy tính: chương trình đào tạo, điểm chuẩn, cơ hội việc làm.
+q14	test	ngành kỹ thuật ô tô	Giới thiệu ngành Kỹ thuật ô tô: chương trình đào tạo, tuyển sinh.
+q15	train	quy đổi chứng chỉ tiếng Anh IELTS	Quy đổi điểm chứng chỉ tiếng Anh quốc tế (IELTS, TOEFL) trong xét tuyển hoặc chuẩn đầu ra.
+q16	test	hồ sơ nhập học	Hướng dẫn thủ tục, hồ sơ nhập học cho tân sinh viên.
+q17	train	lịch thi TSA 2026	Lịch các đợt thi đánh giá tư duy năm 2026.
+q18	test	đăng ký dự thi đánh giá tư duy	Hướng dẫn đăng ký dự thi TSA: cổng đăng ký, lệ phí, thời hạn.
+q19	train	xét tuyển thẳng	Đối tượng, điều kiện, hồ sơ xét tuyển thẳng.
+q20	test	điểm ưu tiên khu vực	Cách cộng điểm ưu tiên khu vực / đối tượng trong xét tuyển.
+q21	train	chương trình liên kết quốc tế	Các chương trình đào tạo liên kết quốc tế, đối tác, tuyển sinh, học phí.
+q22	test	tư vấn tuyển sinh	Ngày hội, kênh, sự kiện tư vấn tuyển sinh cho học sinh.
+q23	train	diem chuan bach khoa	(Gõ không dấu) Điểm chuẩn trúng tuyển của ĐHBK Hà Nội.
+q24	test	hoc phi	(Gõ không dấu) Thông tin học phí bất kỳ bậc / chương trình.
+q25	train	tuyen sinh dai hoc 2026	(Gõ không dấu) Thông tin tuyển sinh đại học năm 2026: đề án, phương thức, chỉ tiêu.
+q26	test	international admissions	(English) Admission information for international students.
+q27	train	tuition fee	(English) Tuition fees of HUST programs.
+q28	test	kỹ sư chuyên sâu	Chương trình kỹ sư chuyên sâu đặc thù (đào tạo tích hợp cử nhân - kỹ sư).
+q29	train	học bổng KKHT	Học bổng khuyến khích học tập: điều kiện, mức, danh sách.
+q30	test	nhập học tân sinh viên K70	Thông tin nhập học, tuần sinh hoạt công dân cho tân sinh viên khóa K70.
