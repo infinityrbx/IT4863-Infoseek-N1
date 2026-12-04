@@ -1,0 +1,411 @@
+"""Start, pause, resume and stop crawls (and the index rebuild) from the dashboard.
+
+Every job gets a folder output/runs/<id>/ with:
+    run.json      what was started, by which command, and its state
+    crawl.log     Scrapy's log (or build_index.py's output)
+    pages.jsonl   the items (crawls only)
+    <spider>_summary.json, <spider>_skipped.json   written by the spider when it closes
+    job/          Scrapy JOBDIR, so a paused crawl can be resumed
+
+Only one job runs at a time. The politeness settings in ircrawler/settings.py can't be
+changed from here: the only settings a job accepts are a page limit, a time limit and the HTTP cache.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from data import CRAWLER, OUTPUT, RUNS
+
+SEARCH_ENGINE = Path(os.environ.get("INFOSEEK_SEARCH_ENGINE", CRAWLER.parent / "search-engine"))
+TOPICS = CRAWLER / "topics"
+
+URLS = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s,]*)?$")
+DOMAIN = re.compile(r"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+TOPIC_FILE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.ya?ml$")
+
+# spider -> {arg: kind}. kinds: urls (comma-separated), domains, flag (0/1), int, topic
+SPIDERS = {
+    "hust": {"start": "urls", "domains": "domains", "include_subdomains": "flag", "max_pages_per_host": "int"},
+    "site_count": {"start": "urls", "domains": "domains", "include_subdomains": "flag", "max_depth": "int",
+                   "max_pages_per_host": "int"},
+    "sitemap_urls": {"site": "urls"},
+    "topic": {"config": "topic"},
+}
+LIMITS = {"pages": "CLOSESPIDER_PAGECOUNT", "minutes": "CLOSESPIDER_TIMEOUT"}
+
+_lock = threading.Lock()
+_procs: dict[str, subprocess.Popen] = {}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _check(kind: str, value: str) -> str:
+    value = str(value).strip()
+    if kind == "urls":
+        parts = [u.strip() for u in value.split(",") if u.strip()]
+        if not parts or not all(URLS.match(u) for u in parts):
+            raise ValueError(f"not a list of http(s) URLs: {value[:80]}")
+        return ",".join(parts)
+    if kind == "domains":
+        parts = [d.strip().lower() for d in value.split(",") if d.strip()]
+        if not parts or not all(DOMAIN.match(d) for d in parts):
+            raise ValueError(f"not a list of domains: {value[:80]}")
+        return ",".join(parts)
+    if kind == "flag":
+        if value not in ("0", "1"):
+            raise ValueError("a flag must be 0 or 1")
+        return value
+    if kind == "int":
+        if not value.isdigit() or int(value) > 10_000_000:
+            raise ValueError(f"not a whole number: {value[:20]}")
+        return value
+    if kind == "topic":
+        if not TOPIC_FILE.match(value) or not (TOPICS / value).is_file():
+            raise ValueError(f"no topic file topics/{value}")
+        return f"topics/{value}"
+    raise ValueError(kind)
+
+
+def build_command(spider: str, args: dict, limits: dict, run_dir: Path, resume=False) -> list[str]:
+    """The scrapy command for a job. Raises ValueError on anything not allowed."""
+    if spider not in SPIDERS:
+        raise ValueError(f"unknown spider: {spider}")
+    rel = run_dir.relative_to(CRAWLER)
+    cmd = [sys.executable, "-m", "scrapy", "crawl", spider]
+    for k, v in (args or {}).items():
+        if v in (None, ""):
+            continue
+        if k not in SPIDERS[spider]:
+            raise ValueError(f"{spider} has no option {k}")
+        cmd += ["-a", f"{k}={_check(SPIDERS[spider][k], v)}"]
+    if spider != "sitemap_urls":
+        cmd += ["-a", f"summary={rel}/{spider}_summary.json"]
+    for k, v in (limits or {}).items():
+        if k not in LIMITS and k != "cache":
+            raise ValueError(f"unknown limit: {k}")
+        if v in (None, "", 0, "0"):
+            continue
+        if k == "cache":
+            if str(v) in ("1", "true", "True"):
+                cmd += ["-s", "HTTPCACHE_ENABLED=1"]
+            continue
+        n = int(_check("int", v))
+        cmd += ["-s", f"{LIMITS[k]}={n * 60 if k == 'minutes' else n}"]
+    # -O starts the pages file over, -o appends to it when a paused crawl resumes
+    cmd += ["-o" if resume else "-O", f"{rel}/pages.jsonl", "-s", f"JOBDIR={rel}/job",
+            "-s", f"LOG_FILE={rel}/crawl.log", "-s", "LOG_FILE_APPEND=True"]
+    return cmd
+
+
+# --------------------------------------------------------------------------- state
+def _meta_path(rid: str) -> Path:
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[a-z0-9_]+", rid or ""):
+        raise ValueError("bad run id")
+    return RUNS / rid / "run.json"
+
+
+def read(rid: str) -> dict:
+    p = _meta_path(rid)
+    if not p.exists():
+        raise ValueError("no such run")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def write(meta: dict):
+    p = _meta_path(meta["id"])
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+
+
+def _alive(pid) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def recover():
+    """At start-up, a job still marked running whose process is gone was cut off (e.g. by a restart)."""
+    if not RUNS.exists():
+        return
+    for p in RUNS.glob("*/run.json"):
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if m.get("state") in ("running", "pausing", "stopping") and not _alive(m.get("pid")):
+            m.update(state="interrupted", ended=m.get("ended") or now(), pid=None)
+            write(m)
+
+
+def current() -> dict | None:
+    with _lock:
+        for rid, proc in list(_procs.items()):
+            if proc.poll() is None:
+                return read(rid)
+    return None
+
+
+def _progress(meta: dict) -> dict:
+    """Live counters from the log ("Crawled N pages ... scraped M items") and the files."""
+    d = RUNS / meta["id"]
+    log = d / "crawl.log"
+    out = {"log_bytes": log.stat().st_size if log.exists() else 0}
+    if log.exists():
+        with open(log, "rb") as f:
+            f.seek(max(0, out["log_bytes"] - 20000))
+            tail = f.read().decode("utf-8", "replace")
+        m = None
+        for m in re.finditer(r"Crawled (\d+) pages \(at (\d+) pages/min\), scraped (\d+) items \(at (\d+) items/min\)", tail):
+            pass
+        if m:
+            out.update(crawled=int(m[1]), pages_per_min=int(m[2]), items=int(m[3]), items_per_min=int(m[4]))
+        out["errors"] = tail.count("] ERROR:")
+        out["throttled_429"] = tail.count(" 429 ")
+    pages = d / "pages.jsonl"
+    if pages.exists():
+        out["pages_bytes"] = pages.stat().st_size
+        with open(pages, "rb") as f:
+            out["saved"] = sum(1 for _ in f)
+    return out
+
+
+def list_runs() -> list[dict]:
+    if not RUNS.exists():
+        return []
+    out = []
+    for p in sorted(RUNS.glob("*/run.json"), reverse=True):
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        m["progress"] = _progress(m)
+        out.append(m)
+    return out
+
+
+def log_tail(rid: str, offset: int = 0, max_bytes: int = 64000) -> dict:
+    log = RUNS / read(rid)["id"] / "crawl.log"
+    if not log.exists():
+        return {"offset": 0, "text": ""}
+    size = log.stat().st_size
+    offset = int(offset)
+    if offset <= 0 or offset > size:
+        offset = max(0, size - max_bytes)
+    with open(log, "rb") as f:
+        f.seek(offset)
+        data = f.read(max_bytes)
+    return {"offset": offset + len(data), "size": size, "text": data.decode("utf-8", "replace")}
+
+
+# --------------------------------------------------------------------------- control
+def _launch(meta: dict, cmd: list[str], cwd: Path):
+    log = RUNS / meta["id"] / "crawl.log"
+    with open(log, "ab") as lf:
+        lf.write(f"\n===== {now()} {' '.join(cmd)}\n".encode())
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    _procs[meta["id"]] = proc
+    meta.update(state="running", pid=proc.pid, ended=None, exit_code=None, command=cmd)
+    meta.setdefault("starts", []).append(now())
+    write(meta)
+    threading.Thread(target=_wait, args=(meta["id"], proc), daemon=True).start()
+
+
+def _wait(rid: str, proc: subprocess.Popen):
+    code = proc.wait()
+    with _lock:
+        meta = read(rid)
+        asked = meta.get("state")
+        if asked == "pausing":
+            state = "paused"
+        elif asked == "stopping":
+            state = "killed" if meta.pop("killed", None) else "stopped"
+        else:
+            state = "finished" if code == 0 else "failed"
+        summ = next(iter(sorted((RUNS / rid).glob("*_summary.json"))), None)
+        if summ:
+            try:
+                meta["finished_reason"] = json.loads(summ.read_text(encoding="utf-8")).get("finished_reason")
+            except ValueError:
+                pass
+        meta.update(state=state, exit_code=code, ended=now(), pid=None)
+        write(meta)
+        _procs.pop(rid, None)
+
+
+def start(spider: str, args: dict | None = None, limits: dict | None = None, note: str = "") -> dict:
+    with _lock:
+        busy = [r for r, p in _procs.items() if p.poll() is None]
+        if busy:
+            raise RuntimeError(f"run {busy[0]} is still going; pause or stop it first")
+        rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + (spider if spider in SPIDERS else "x")
+        d = RUNS / rid
+        cmd = build_command(spider, args or {}, limits or {}, d)  # validates before anything is created
+        d.mkdir(parents=True)
+        meta = {"id": rid, "kind": "crawl", "spider": spider, "args": args or {}, "limits": limits or {},
+                "note": str(note)[:200], "created": now()}
+        _launch(meta, cmd, CRAWLER)
+        return meta
+
+
+def resume(rid: str) -> dict:
+    with _lock:
+        if any(p.poll() is None for p in _procs.values()):
+            raise RuntimeError("another run is still going")
+        meta = read(rid)
+        if meta.get("kind") != "crawl" or meta.get("state") not in ("paused", "interrupted", "stopped", "killed", "failed"):
+            raise RuntimeError(f"run is {meta.get('state')}, nothing to resume")
+        if not (RUNS / rid / "job").exists():
+            raise RuntimeError("this run has no saved queue (job/) to resume from")
+        cmd = build_command(meta["spider"], meta["args"], meta["limits"], RUNS / rid, resume=True)
+        _launch(meta, cmd, CRAWLER)
+        return meta
+
+
+def signal_run(rid: str, how: str) -> dict:
+    """pause: Ctrl+C once (Scrapy finishes in-flight requests and saves its queue);
+    stop: same, but the run is marked stopped; kill: end it now."""
+    with _lock:
+        proc = _procs.get(rid)
+        if not proc or proc.poll() is not None:
+            raise RuntimeError("that run is not running")
+        meta = read(rid)
+        if how in ("pause", "stop"):
+            meta["state"] = "pausing" if how == "pause" else "stopping"
+            write(meta)
+            os.killpg(proc.pid, signal.SIGINT)
+        elif how == "kill":
+            meta.update(state="stopping", killed=True)
+            write(meta)
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            raise ValueError(how)
+        return meta
+
+
+def delete(rid: str):
+    with _lock:
+        meta = read(rid)
+        proc = _procs.get(meta["id"])
+        if proc and proc.poll() is None:
+            raise RuntimeError("stop the run before deleting it")
+        if meta.get("promoted"):
+            raise RuntimeError("this run feeds the search index; promote another run first")
+        shutil.rmtree(RUNS / meta["id"])
+
+
+# --------------------------------------------------------------------------- search index
+INDEX_INPUT = OUTPUT / "hust_pages.jsonl"   # what search-engine/build_index.py reads first
+
+
+def promote(rid: str) -> dict:
+    """Make a finished hust run the input of the search index (the old input is kept as .prev)."""
+    with _lock:
+        meta = read(rid)
+        if meta.get("spider") != "hust":
+            raise RuntimeError("only a hust crawl has the page text the index needs")
+        if meta.get("state") in ("running", "pausing", "stopping"):
+            raise RuntimeError("wait for the run to finish")
+        src = RUNS / rid / "pages.jsonl"
+        if not src.exists() or src.stat().st_size == 0:
+            raise RuntimeError("the run saved no pages")
+        if INDEX_INPUT.exists() and not INDEX_INPUT.is_symlink():
+            INDEX_INPUT.replace(INDEX_INPUT.with_name("hust_pages.prev.jsonl"))
+        tmp = INDEX_INPUT.with_suffix(".tmp")
+        shutil.copyfile(src, tmp)
+        tmp.replace(INDEX_INPUT)
+        for p in RUNS.glob("*/run.json"):
+            m = json.loads(p.read_text(encoding="utf-8"))
+            if m.pop("promoted", None):
+                write(m)
+        meta["promoted"] = now()
+        write(meta)
+        return meta
+
+
+def reindex() -> dict:
+    """Rebuild the Elasticsearch index with search-engine/build_index.py, as a job with its own log."""
+    py = SEARCH_ENGINE / ".venv-docker" / "bin" / "python"
+    if not py.exists():
+        py = Path(sys.executable)
+    if not (SEARCH_ENGINE / "build_index.py").exists():
+        raise RuntimeError(f"no search engine at {SEARCH_ENGINE}")
+    with _lock:
+        if any(p.poll() is None for p in _procs.values()):
+            raise RuntimeError("another run is still going")
+        rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "reindex"
+        (RUNS / rid).mkdir(parents=True)
+        meta = {"id": rid, "kind": "reindex", "spider": None, "args": {}, "limits": {}, "created": now(),
+                "input": str(INDEX_INPUT.relative_to(CRAWLER)) if INDEX_INPUT.exists() else "output/hust_pages.jsonl.gz"}
+        _launch(meta, [str(py), "build_index.py"], SEARCH_ENGINE)
+        return meta
+
+
+# --------------------------------------------------------------------------- topics
+def list_topics() -> list[dict]:
+    out = []
+    for p in sorted(TOPICS.glob("*.y*ml")):
+        out.append({"name": p.name, "bytes": p.stat().st_size, "mtime": p.stat().st_mtime, **check_topic(p.read_text("utf-8"))})
+    return out
+
+
+def check_topic(text: str) -> dict:
+    """Parse a topic YAML the way the topic spider will. {"ok": bool, "error"|"summary"}."""
+    import tempfile
+
+    from ircrawler.topic import TopicConfig
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write(text)
+        try:
+            cfg = TopicConfig.load(f.name)
+        finally:
+            os.unlink(f.name)
+        if not cfg.seeds or not cfg.keywords:
+            return {"ok": False, "error": "needs at least one seed and one keyword"}
+        bad = [u for u in cfg.seeds if not URLS.match(u)]
+        if bad:
+            return {"ok": False, "error": f"seed is not an http(s) URL: {bad[0]}"}
+        return {"ok": True, "summary": {"name": cfg.name, "seeds": len(cfg.seeds), "keywords": len(cfg.keywords),
+                                        "min_score": cfg.min_score, "max_depth": cfg.max_depth,
+                                        "domains": cfg.allowed_domains}}
+    except Exception as e:  # noqa: BLE001 - shown to the user
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:400]}
+
+
+def read_topic(name: str) -> str:
+    if not TOPIC_FILE.match(name or ""):
+        raise ValueError("bad topic file name")
+    return (TOPICS / name).read_text(encoding="utf-8")
+
+
+def save_topic(name: str, text: str) -> dict:
+    if not TOPIC_FILE.match(name or ""):
+        raise ValueError("file name: letters, digits, - and _, ending in .yaml")
+    if len(text) > 100_000:
+        raise ValueError("topic file too large")
+    res = check_topic(text)
+    if not res["ok"]:
+        return res
+    p = TOPICS / name
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(p)
+    return res

@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infoseek · Crawler dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f4ac4'/%3E%3Cpath d='M8 22l5-12 4 8 3-5 4 9' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #ffffff; --bg2: #f5f7fb; --line: #e3e7ef; --grid: #eef1f6; --text: #1d2433; --muted: #5d6779; --faint: #8b93a3;
+    --brand: #2f4ac4; --brand-soft: #e9edfc; --link: #2338a8; --bar: #2f4ac4; --bar-hover: #1c2f8f;
+    --good: #127a46; --good-soft: #e3f4ea; --warn: #9a5b00; --warn-soft: #fdf0d9; --bad: #b3261e; --bad-soft: #fbe5e3;
+    --shadow: 0 1px 3px rgba(20, 30, 60, .08), 0 4px 16px rgba(20, 30, 60, .06);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --bg2: #1a1f29; --line: #2a3140; --grid: #20262f; --text: #e6e9f0; --muted: #a3abba; --faint: #7a8396;
+      --brand: #7d93ff; --brand-soft: #222a45; --link: #9db0ff; --bar: #7d93ff; --bar-hover: #b3c0ff;
+      --good: #5fd09a; --good-soft: #15301f; --warn: #f2b450; --warn-soft: #33270f; --bad: #ff8a80; --bad-soft: #3a1a18;
+      --shadow: 0 1px 3px rgba(0, 0, 0, .4);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg2); color: var(--text); font-size: 14px; }
+  a { color: var(--link); }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  h2 { font-size: 18px; margin: 0 0 14px; }
+  h3 { font-size: 14px; margin: 0 0 12px; color: var(--text); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); } .mono { font-family: var(--mono); font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+  header { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: center; gap: 22px; padding: 0 24px; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -.3px; text-decoration: none; color: var(--text); }
+  .brand span { color: var(--brand); }
+  .brand small { font-weight: 500; color: var(--muted); font-size: 13px; letter-spacing: 0; }
+  nav { display: flex; gap: 2px; height: 100%; }
+  nav button { border: 0; background: none; padding: 0 14px; cursor: pointer; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; }
+  nav button:hover { color: var(--text); }
+  nav button.on { color: var(--brand); border-bottom-color: var(--brand); }
+  .spacer { flex: 1; }
+  .live { display: none; align-items: center; gap: 8px; font-size: 13px; background: var(--good-soft); color: var(--good); border-radius: 16px; padding: 5px 12px; cursor: pointer; }
+  .live.on { display: flex; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .back { color: var(--muted); font-size: 13px; text-decoration: none; }
+
+  main { padding: 22px 24px 60px; max-width: 1400px; margin: 0 auto; }
+  section { display: none; } section.on { display: block; }
+  .card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 16px; }
+  .tile { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .tile .v { font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+  .tile .l { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bar-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  select, input[type=text], input[type=number], input[type=search], textarea { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 9px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand-soft); border-color: var(--brand); }
+  .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  .btn:hover { border-color: var(--brand); color: var(--brand); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.1); color: #fff; }
+  .btn.danger:hover { border-color: var(--bad); color: var(--bad); }
+  .btn.arm { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
+  .btn.sm { padding: 3px 9px; font-size: 12.5px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg2); }
+  .ellip { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: var(--bg2); color: var(--muted); }
+  .badge.good { background: var(--good-soft); color: var(--good); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .badge.run { background: var(--brand-soft); color: var(--brand); }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+
+  /* charts */
+  .hbars { display: grid; grid-template-columns: minmax(80px, max-content) 1fr max-content; gap: 4px 10px; align-items: center; font-size: 12.5px; }
+  .hbars .lab { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .hbars .track { height: 14px; position: relative; }
+  .hbars .fill { height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbars .val { font-variant-numeric: tabular-nums; color: var(--text); text-align: right; }
+  .hbars .hit { display: contents; cursor: default; }
+  .hbars .hit:hover .fill { background: var(--bar-hover); }
+  .hbars .hit.link { cursor: pointer; } .hbars .hit.link:hover .lab { color: var(--link); text-decoration: underline; }
+  .vbars { position: relative; height: 192px; display: flex; align-items: flex-end; gap: 2px; padding: 12px 0 22px 36px; }
+  .vbars .gl { position: absolute; left: 36px; right: 0; border-top: 1px solid var(--grid); font-size: 11px; color: var(--faint); }
+  .vbars .gl span { position: absolute; left: -36px; top: -7px; width: 32px; text-align: right; }
+  .vbars { overflow: hidden; }
+  .vbars .col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; z-index: 1; min-width: 2px; }
+  .vbars .col .fill { background: var(--bar); border-radius: 4px 4px 0 0; min-height: 1px; }
+  .vbars .col:hover .fill { background: var(--bar-hover); }
+  .vbars .col .x { position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .vbars .base { position: absolute; left: 36px; right: 0; bottom: 22px; border-top: 1px solid var(--line); }
+  #tip { position: fixed; pointer-events: none; z-index: 50; background: var(--text); color: var(--bg); padding: 6px 9px; border-radius: 6px; font-size: 12.5px; display: none; max-width: 360px; }
+  #tip b { font-variant-numeric: tabular-nums; }
+
+  /* crawls */
+  .form { display: grid; grid-template-columns: 150px 1fr; gap: 10px 14px; align-items: center; }
+  .form label { color: var(--muted); font-size: 13px; }
+  .form input[type=text] { width: 100%; }
+  .hint { font-size: 12px; color: var(--faint); grid-column: 2; margin-top: -6px; }
+  pre.log { background: #0f1218; color: #d5dae4; border-radius: 10px; padding: 12px 14px; height: 420px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.45; margin: 0; white-space: pre-wrap; word-break: break-all; }
+  pre.log .e { color: #ff8a80; } pre.log .w { color: #f2b450; } pre.log .s { color: #7d93ff; }
+  .acts { display: flex; gap: 4px; flex-wrap: wrap; }
+  .msg { margin-top: 10px; font-size: 13px; min-height: 18px; }
+  .msg.err { color: var(--bad); } .msg.ok { color: var(--good); }
+
+  /* drawer */
+  #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 100%); background: var(--bg); border-left: 1px solid var(--line); box-shadow: -8px 0 30px rgba(0,0,0,.15); z-index: 40; transform: translateX(105%); transition: transform .18s; overflow: auto; padding: 22px 26px; }
+  #drawer.on { transform: none; }
+  #drawer .close { position: absolute; top: 14px; right: 16px; border: 0; background: none; font-size: 24px; cursor: pointer; color: var(--muted); }
+  #drawer h2 { padding-right: 30px; }
+  dl.kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; font-size: 13px; margin: 0 0 16px; }
+  dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; word-break: break-word; }
+  .text { white-space: pre-wrap; background: var(--bg2); border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.55; max-height: 480px; overflow: auto; }
+  details { margin: 12px 0; } summary { cursor: pointer; font-weight: 600; }
+
+  textarea.yaml { width: 100%; height: 520px; font-family: var(--mono); font-size: 12.5px; line-height: 1.5; resize: vertical; tab-size: 2; }
+  .tlist div { padding: 9px 12px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .tlist div:hover { background: var(--bg2); } .tlist div.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  @media (max-width: 760px) { .top { gap: 10px; padding: 0 12px; overflow-x: auto; } .brand small { display: none; } main { padding: 14px 12px; } .g2 { grid-template-columns: 1fr; } .form { grid-template-columns: 1fr; } .hint { grid-column: 1; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <a class="brand" href="./"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--brand)"/><path d="M8 22l5-12 4 8 3-5 4 9" stroke="#fff" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Infoseek</span> Crawler <small>dashboard</small></a>
+    <nav id="tabs">
+      <button data-tab="overview">Overview</button>
+      <button data-tab="pages">Pages</button>
+      <button data-tab="analysis">Analysis</button>
+      <button data-tab="crawls">Crawls</button>
+      <button data-tab="topics">Topics</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="live" id="live" title="A job is running: open Crawls"><span class="dot"></span><span id="liveText">crawling</span></div>
+    <a class="back" href="/" title="The search engine">Search ↗</a>
+  </div>
+</header>
+
+<main>
+  <!-- ======================================================= overview -->
+  <section id="overview">
+    <div class="tiles" id="ovTiles"></div>
+    <div class="grid g2">
+      <div class="card">
+        <h3>Crawl outputs</h3>
+        <table><thead><tr><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead>
+          <tbody id="dsTable"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>Recent jobs</h3>
+        <table><thead><tr><th>Job</th><th>State</th><th class="num">Saved</th><th>Started</th></tr></thead>
+          <tbody id="ovRuns"></tbody></table>
+        <div class="row" style="margin-top:14px"><button class="btn primary" data-go="crawls">New crawl</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================= pages -->
+  <section id="pages">
+    <div class="bar-tools">
+      <select id="pgDs" class="ds" aria-label="Dataset" style="max-width:260px"></select>
+      <input type="search" id="pgQ" placeholder="Search title or URL (diacritics optional)" style="flex:1;min-width:200px">
+      <select id="pgHost" aria-label="Host"><option value="">All hosts</option></select>
+      <select id="pgDepth" aria-label="Depth"><option value="">Any depth</option></select>
+      <select id="pgStatus" aria-label="Status"><option value="">Any status</option></select>
+      <select id="pgLang" aria-label="Language"><option value="">Any language</option></select>
+      <select id="pgFlag" aria-label="Filter">
+        <option value="">All pages</option><option value="empty">Short text (&lt;200 chars)</option><option value="dup">Marked duplicate</option>
+        <option value="on_topic">On topic</option><option value="off_topic">Off topic</option><option value="skipped">Sitemap: skipped</option>
+      </select>
+      <select id="pgSort" aria-label="Sort">
+        <option value="line">Crawl order</option><option value="depth">Depth</option><option value="chars">Longest text</option>
+        <option value="score">Topic score</option><option value="fetched">Fetch time</option><option value="url">URL</option>
+      </select>
+    </div>
+    <div class="card" style="padding:6px 8px">
+      <table><thead><tr><th>#</th><th>Title / URL</th><th>Host</th><th class="num">Depth</th><th class="num">Status</th><th class="num">Chars</th><th id="pgExtraH"></th></tr></thead>
+        <tbody id="pgRows"></tbody></table>
+      <div class="pager"><span class="muted" id="pgInfo"></span><button class="btn sm" id="pgPrev">← Prev</button><button class="btn sm" id="pgNext">Next →</button></div>
+    </div>
+  </section>
+
+  <!-- ======================================================= analysis -->
+  <section id="analysis">
+    <div class="bar-tools"><select id="anDs" class="ds" aria-label="Dataset"></select><span class="muted" id="anInfo"></span></div>
+    <div class="tiles" id="anTiles"></div>
+    <div class="grid g2" id="anCharts"></div>
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">Coverage against the sitemap</h3>
+        <div class="row"><select id="covSitemap" aria-label="Sitemap dataset"></select><button class="btn" id="covGo">Compare</button></div></div>
+      <p class="muted" style="margin:8px 0 0">Which pages the crawl found that the CMS sitemap lists, and a Lincoln–Petersen estimate of the site's size (|crawl|·|sitemap| / |both|; rough, since the two samples are not independent).</p>
+      <div id="covOut"></div>
+    </div>
+  </section>
+
+  <!-- ======================================================= crawls -->
+  <section id="crawls">
+    <div class="grid g2">
+      <div class="card">
+        <h3>New crawl</h3>
+        <div class="form">
+          <label for="cSpider">Spider</label>
+          <select id="cSpider">
+            <option value="hust">hust: hust.edu.vn + subdomains, with page text (search index input)</option>
+            <option value="site_count">site_count: count content pages of one site</option>
+            <option value="sitemap_urls">sitemap_urls: list URLs from sitemap.xml</option>
+            <option value="topic">topic: focused crawl for a topic file</option>
+          </select>
+          <div id="cArgs" style="display:contents"></div>
+          <label for="cPages">Stop after</label>
+          <div class="row"><input type="number" id="cPages" min="0" placeholder="pages" style="width:110px"> pages or
+            <input type="number" id="cMinutes" min="0" placeholder="minutes" style="width:110px"> minutes</div>
+          <div class="hint">Empty = no limit. A small page limit is a quick sample.</div>
+          <label for="cCache">HTTP cache</label>
+          <label class="row" style="color:var(--text)"><input type="checkbox" id="cCache"> reuse pages already downloaded (.scrapy/httpcache)</label>
+          <label for="cNote">Note</label>
+          <input type="text" id="cNote" placeholder="optional, e.g. 'sample for report'">
+        </div>
+        <p class="faint" style="font-size:12.5px">Politeness from <span class="mono">ircrawler/settings.py</span> always applies: robots.txt, 2 s delay per site, one request at a time per site, AutoThrottle and 429 back-off. One job runs at a time.</p>
+        <div class="row"><button class="btn primary" id="cStart">Start crawl</button></div>
+        <div class="msg" id="cMsg"></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3 style="margin:0" id="logTitle">Log</h3>
+          <div class="row"><label class="row muted" style="font-size:13px"><input type="checkbox" id="logFollow" checked> follow</label></div>
+        </div>
+        <div class="tiles" id="runTiles" style="margin-bottom:10px;grid-template-columns:repeat(4,1fr)"></div>
+        <pre class="log" id="log"><span class="faint">Pick a job below to see its log.</span></pre>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <h3 style="margin:0">Jobs</h3>
+        <div class="row"><span class="faint" style="font-size:12.5px" id="idxInfo"></span><button class="btn" id="reindex" title="Run search-engine/build_index.py on the current index input">Rebuild search index</button></div>
+      </div>
+      <table><thead><tr><th>Job</th><th>State</th><th class="num">Saved</th><th class="num">Crawled</th><th class="num">Rate</th><th>Started</th><th>Ended</th><th></th></tr></thead>
+        <tbody id="runRows"></tbody></table>
+      <div class="msg" id="runMsg"></div>
+    </div>
+  </section>
+
+  <!-- ======================================================= topics -->
+  <section id="topics">
+    <div class="grid" style="grid-template-columns:minmax(220px,280px) 1fr">
+      <div class="card">
+        <h3>Topic files</h3>
+        <div class="tlist" id="tList"></div>
+        <button class="btn" id="tNew" style="margin-top:10px">New topic</button>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div class="row"><span class="muted">topics/</span><input type="text" id="tName" placeholder="my_topic.yaml" style="width:220px"></div>
+          <div class="row"><button class="btn" id="tCheck">Check</button><button class="btn primary" id="tSave">Save</button><button class="btn" id="tCrawl">Crawl with this topic</button></div>
+        </div>
+        <textarea class="yaml" id="tText" spellcheck="false"></textarea>
+        <div class="msg" id="tMsg"></div>
+        <p class="faint" style="font-size:12.5px">Saved files live on the server. A file with the same name as one in the repository is replaced by the repository's copy on the next deploy, so save your own topics under a new name.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<aside id="drawer" aria-label="Page detail"><button class="close" id="dClose" aria-label="Close">×</button><div id="dBody"></div></aside>
+<div id="tip"></div>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = n => n == null ? "–" : Number(n).toLocaleString("en-US");
+const bytes = n => n == null ? "–" : n < 1e3 ? n + " B" : n < 1e6 ? (n / 1e3).toFixed(1) + " KB" : n < 1e9 ? (n / 1e6).toFixed(1) + " MB" : (n / 1e9).toFixed(2) + " GB";
+const when = t => { if (!t) return "–"; const d = typeof t === "number" ? new Date(t * 1000) : new Date(t);
+  return d.toLocaleString("en-GB", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}); };
+const dur = (a, b) => { if (!a) return ""; const s = ((b ? new Date(b) : new Date()) - new Date(a)) / 1000;
+  return s < 90 ? Math.round(s) + "s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h"; };
+
+async function api(path, params = {}) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null)).toString();
+  const r = await fetch("api/" + path + (q ? "?" + q : ""));
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function post(path, body = {}) {
+  const r = await fetch("api/" + path, {method: "POST", headers: {"Content-Type": "application/json", "X-Token": TOKEN}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function say(el, text, kind = "ok") { el.className = "msg " + kind; el.textContent = text; }
+// two-step confirm without a browser dialog: first click arms the button for 4 s
+function armed(btn) {
+  if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove("arm"); btn.textContent = btn.dataset.label; return true; }
+  btn.dataset.armed = 1; btn.dataset.label = btn.textContent; btn.textContent = "Confirm?"; btn.classList.add("arm");
+  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove("arm"); btn.textContent = btn.dataset.label; } }, 4000);
+  return false;
+}
+
+/* ---------------- tooltip + charts ---------------- */
+const tip = $("#tip");
+document.addEventListener("mousemove", e => {
+  const t = e.target.closest("[data-tip]");
+  if (!t) { tip.style.display = "none"; return; }
+  tip.innerHTML = t.dataset.tip; tip.style.display = "block";
+  const w = tip.offsetWidth; tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + "px"; tip.style.top = (e.clientY + 14) + "px";
+});
+function hbars(rows, {link, total} = {}) {
+  if (!rows.length) return `<div class="empty">No data</div>`;
+  const max = Math.max(...rows.map(r => r[1])) || 1;
+  return `<div class="hbars">` + rows.map(([k, v]) => {
+    const pct = total ? ` · ${(100 * v / total).toFixed(1)}%` : "";
+    return `<div class="hit${link ? " link" : ""}" ${link ? `data-link="${esc(k)}"` : ""} data-tip="${esc(k)}: <b>${fmt(v)}</b>${pct}">
+      <div class="lab" title="${esc(k)}">${esc(k)}</div><div class="track"><div class="fill" style="width:${100 * v / max}%"></div></div><div class="val">${fmt(v)}</div></div>`;
+  }).join("") + `</div>`;
+}
+function niceMax(m) { if (m <= 5) return 5; const p = 10 ** Math.floor(Math.log10(m)); for (const s of [1, 2, 2.5, 5, 10]) if (s * p >= m) return s * p; return m; }
+function vbars(rows, {xlab = r => r[0], every = 1} = {}) {
+  if (!rows.length) return `<div class="empty">No data</div>`;
+  const max = niceMax(Math.max(...rows.map(r => r[1])));
+  const grid = [0.5, 1].map(f => `<div class="gl" style="bottom:${22 + f * 158}px"><span>${fmt(Math.round(max * f))}</span></div>`).join("");
+  return `<div class="vbars">${grid}<div class="base"></div>` + rows.map((r, i) =>
+    `<div class="col" data-tip="${esc(r[2] || r[0])}: <b>${fmt(r[1])}</b>"><div class="fill" style="height:${Math.max(0.5, 100 * r[1] / max)}%"></div>${i % every === 0 ? `<div class="x">${esc(xlab(r))}</div>` : ""}</div>`).join("") + `</div>`;
+}
+const chart = (title, body, note = "") => `<div class="card"><h3>${title}</h3>${body}${note ? `<p class="faint" style="font-size:12px;margin:10px 0 0">${note}</p>` : ""}</div>`;
+const tile = (v, l) => `<div class="tile"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+function statusBadge(s) { s = +s; const k = s >= 200 && s < 300 ? "good" : s >= 300 && s < 400 ? "" : s >= 400 && s < 500 ? "warn" : s >= 500 ? "bad" : "";
+  return s ? `<span class="badge ${k}">${s}</span>` : "–"; }
+const STATE = {running: "run", pausing: "run", stopping: "run", finished: "good", paused: "warn", interrupted: "warn", stopped: "", killed: "bad", failed: "bad"};
+const stateBadge = s => `<span class="badge ${STATE[s] ?? ""}">${s === "running" ? '<span class="dot"></span>' : ""}${esc(s)}</span>`;
+
+/* ---------------- tabs + state ---------------- */
+let datasets = [], current = null, pg = {offset: 0}, logRun = null, logOffset = 0, runsCache = [];
+function show(tab) {
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === tab));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  if (location.hash.slice(1).split("&")[0] !== tab) history.replaceState(null, "", "#" + tab);
+  ({overview: loadOverview, pages: loadPages, analysis: loadAnalysis, crawls: loadRuns, topics: loadTopics})[tab]();
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.tab));
+document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
+$("#live").onclick = () => show("crawls");
+
+async function loadDatasets() {
+  datasets = await api("datasets");
+  const opts = (filter) => datasets.filter(filter).map(d => `<option value="${esc(d.id)}">${esc(d.label)}${d.records != null ? " · " + fmt(d.records) : ""}</option>`).join("");
+  let keep = $("#pgDs").value || localStorage.getItem("crawlerDs");
+  if (!datasets.some(d => d.id === keep)) {  // default: the search index input, else the newest non-empty pages file
+    const pick = datasets.find(d => d.id === "output/hust_pages.jsonl") || datasets.find(d => d.id === "output/hust_pages.jsonl.gz") || datasets.find(d => d.kind === "pages" && d.bytes) || datasets[0];
+    keep = pick && pick.id;
+  }
+  for (const s of document.querySelectorAll("select.ds")) { s.innerHTML = opts(() => true); if (keep) s.value = keep; }
+  $("#covSitemap").innerHTML = opts(d => d.kind === "sitemap");
+}
+document.querySelectorAll("select.ds").forEach(s => s.onchange = () => {
+  localStorage.setItem("crawlerDs", s.value);
+  document.querySelectorAll("select.ds").forEach(o => o.value = s.value);
+  pg.offset = 0; pg.facets = null;
+  s.id === "pgDs" ? loadPages() : loadAnalysis();
+});
+
+/* ---------------- overview ---------------- */
+async function loadOverview() {
+  await loadDatasets();
+  const r = await api("runs"); runsCache = r.runs; setLive(r);
+  const idx = datasets.find(d => d.id === "output/hust_pages.jsonl") || datasets.find(d => d.id === "output/hust_pages.jsonl.gz");
+  const lastDone = r.runs.find(x => x.state === "finished");
+  $("#ovTiles").innerHTML =
+    tile(fmt(datasets.length), "crawl outputs") +
+    tile(idx ? (idx.records != null ? fmt(idx.records) : bytes(idx.bytes)) : "–", `search index input <span class="mono">${idx ? esc(idx.id.split("/").pop()) : ""}</span>`) +
+    tile(fmt(r.runs.filter(x => x.kind === "crawl").length), "dashboard crawls") +
+    tile(r.current ? "running" : lastDone ? when(lastDone.ended) : "–", r.current ? esc(r.current) : "last finished job");
+  $("#dsTable").innerHTML = datasets.map(d => `<tr>
+      <td><div class="ellip" style="max-width:300px" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono">${esc(d.id)}</div></td>
+      <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td>
+      <td><div class="acts" style="flex-wrap:nowrap"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button></div></td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
+  $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(x.kind === "reindex" ? "rebuild index" : x.spider)}<div class="faint mono">${esc(x.id)}</div></td>
+      <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="empty">No jobs started from the dashboard yet.</td></tr>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-open]");
+  if (b) { localStorage.setItem("crawlerDs", b.dataset.ds); document.querySelectorAll("select.ds").forEach(s => s.value = b.dataset.ds); pg = {offset: 0}; show(b.dataset.open); }
+  const l = e.target.closest("tr[data-log]");
+  if (l && !e.target.closest("button")) { show("crawls"); openLog(l.dataset.log); }
+});
+
+/* ---------------- pages ---------------- */
+let pgTimer;
+["#pgQ"].forEach(s => $(s).oninput = () => { clearTimeout(pgTimer); pgTimer = setTimeout(() => { pg.offset = 0; loadPages(); }, 250); });
+["#pgHost", "#pgDepth", "#pgStatus", "#pgLang", "#pgFlag", "#pgSort"].forEach(s => $(s).onchange = () => { pg.offset = 0; loadPages(); });
+$("#pgPrev").onclick = () => { pg.offset = Math.max(0, pg.offset - 50); loadPages(); };
+$("#pgNext").onclick = () => { pg.offset += 50; loadPages(); };
+async function loadPages() {
+  if (!datasets.length) await loadDatasets();
+  const ds = $("#pgDs").value;
+  if (!ds) { $("#pgRows").innerHTML = `<tr><td colspan="7" class="empty">No crawl output yet.</td></tr>`; return; }
+  if (pg.facets !== ds) {  // fill the filter menus from the analysis of this dataset
+    $("#pgRows").innerHTML = `<tr><td colspan="7" class="empty">Loading ${esc(ds)}…</td></tr>`;
+    const a = await api("analysis", {ds});
+    const fill = (sel, first, rows, lab = k => k) => $(sel).innerHTML = `<option value="">${first}</option>` + rows.map(([k, n]) => `<option value="${esc(k)}">${esc(lab(k))} (${fmt(n)})</option>`).join("");
+    fill("#pgHost", "All hosts", a.by_host);
+    fill("#pgDepth", "Any depth", a.by_depth, k => "depth " + k);
+    fill("#pgStatus", "Any status", a.by_status);
+    fill("#pgLang", "Any language", a.by_lang.filter(([k]) => k !== "?"));
+    pg.facets = ds; pg.topic = !!a.score_hist;
+    if (pg.preset) { for (const [k, v] of Object.entries(pg.preset)) $(k).value = v; pg.preset = null; }
+  }
+  const r = await api("pages", {ds, q: $("#pgQ").value, host: $("#pgHost").value, depth: $("#pgDepth").value, status: $("#pgStatus").value,
+                                lang: $("#pgLang").value, flag: $("#pgFlag").value, sort: $("#pgSort").value, offset: pg.offset, limit: 50});
+  $("#pgExtraH").textContent = pg.topic ? "Score" : "Fetched";
+  $("#pgRows").innerHTML = r.rows.map(p => `<tr class="click" data-i="${p.i}">
+      <td class="faint num">${p.i + 1}</td>
+      <td><div class="ellip">${esc(p.title) || '<span class="faint">(no title)</span>'}</div><div class="ellip faint mono">${esc(p.url)}</div></td>
+      <td class="muted">${esc(p.host)}</td><td class="num">${p.depth ?? "–"}</td><td class="num">${statusBadge(p.status)}</td>
+      <td class="num">${p.chars != null ? fmt(p.chars) : "–"}${p.dup ? ' <span class="badge warn">dup</span>' : ""}</td>
+      <td>${pg.topic ? `<span class="badge ${p.on_topic ? "good" : ""}">${p.score ?? "–"}</span>` : p.skip_reason ? `<span class="badge">${esc(p.skip_reason)}</span>` : `<span class="faint">${when(p.fetched_at || p.lastmod)}</span>`}</td></tr>`).join("")
+    || `<tr><td colspan="7" class="empty">No page matches these filters.</td></tr>`;
+  $("#pgInfo").textContent = r.total ? `${fmt(r.offset + 1)}–${fmt(Math.min(r.offset + 50, r.total))} of ${fmt(r.total)}` : "";
+  $("#pgPrev").disabled = r.offset === 0; $("#pgNext").disabled = r.offset + 50 >= r.total;
+}
+$("#pgRows").onclick = async e => { const tr = e.target.closest("tr[data-i]"); if (tr) openPage($("#pgDs").value, +tr.dataset.i); };
+async function openPage(ds, i) {
+  $("#dBody").innerHTML = `<div class="empty">Loading…</div>`; $("#drawer").classList.add("on");
+  const p = await api("page", {ds, i});
+  const meta = p.meta || {};
+  const kv = [["URL", `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url)}</a>`],
+    p.canonical && ["Canonical", esc(p.canonical)], ["Host", esc(p.host || "")], ["Depth", p.depth ?? "–"], ["Status", statusBadge(p.status)],
+    p.referer && ["Found on", `<a href="${esc(p.referer)}" target="_blank" rel="noopener noreferrer">${esc(p.referer)}</a>`],
+    ["Fetched", esc(p.fetched_at || "–")], p.lastmod && ["Last modified", esc(p.lastmod)], p.sitemap && ["Sitemap", esc(p.sitemap)],
+    p.skip_reason && ["Skip reason", esc(p.skip_reason)],
+    ["Language", esc(p.lang || meta.lang || "–")], p.publish_time?.value && ["Published", `${esc(p.publish_time.value)} <span class="faint">(${esc(p.publish_time.source)})</span>`],
+    meta.description && ["Description", esc(meta.description)], meta.keywords?.length && ["Keywords", esc([].concat(meta.keywords).join(", "))],
+    p.text_chars != null && ["Text", `${fmt(p.text_chars)} characters`],
+    p.topic && ["Topic score", `<span class="badge ${p.topic.on_topic ? "good" : ""}">${p.topic.score}</span> ${esc((p.topic.matched_keywords || []).join(", "))}`],
+    p.dedup && (p.dedup.exact_duplicate_of || p.dedup.near_duplicate_of) && ["Duplicate of", esc(p.dedup.exact_duplicate_of || `${p.dedup.near_duplicate_of} (Jaccard ${p.dedup.near_duplicate_jaccard})`)],
+  ].filter(Boolean);
+  $("#dBody").innerHTML = `<h2>${esc(p.title) || "(no title)"}</h2><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    ${p.h1?.length ? `<details><summary>Headings (${p.h1.length})</summary><ul>${p.h1.map(h => `<li>${esc(h)}</li>`).join("")}</ul></details>` : ""}
+    ${p.text ? `<h3>Extracted text${p.text_truncated ? ` <span class="faint">(first 30,000 of ${fmt(p.text_truncated)} characters)</span>` : ""}</h3><div class="text">${esc(p.text)}</div>` : ""}
+    ${p.links?.length ? `<details><summary>Outgoing links (${fmt(p.links_total || p.links.length)})</summary><table>${p.links.map(l => `<tr><td>${esc(l.anchor || "")}</td><td class="mono"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.url)}</a></td></tr>`).join("")}</table></details>` : ""}
+    <details><summary>Raw record</summary><pre class="mono" style="white-space:pre-wrap">${esc(JSON.stringify({...p, text: p.text ? p.text.slice(0, 500) + "…" : p.text}, null, 2))}</pre></details>`;
+}
+$("#dClose").onclick = () => $("#drawer").classList.remove("on");
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#drawer").classList.remove("on"); });
+
+/* ---------------- analysis ---------------- */
+async function loadAnalysis() {
+  if (!datasets.length) await loadDatasets();
+  const ds = $("#anDs").value;
+  if (!ds) { $("#anCharts").innerHTML = `<div class="empty">No crawl output yet.</div>`; return; }
+  $("#anInfo").textContent = "Loading…"; $("#anTiles").innerHTML = ""; $("#anCharts").innerHTML = "";
+  const a = await api("analysis", {ds});
+  const s = a.summary || {};
+  $("#anInfo").innerHTML = `${a.first_fetch ? `fetched ${when(a.first_fetch)} → ${when(a.last_fetch)} (${dur(a.first_fetch, a.last_fetch)})` : ""}${a.summary_file ? ` · summary <span class="mono">${esc(a.summary_file)}</span>` : ""}${a.bad_lines ? ` · ${a.bad_lines} unreadable line(s)` : ""}`;
+  const isMap = ds.includes("sitemap") || (a.skip_reasons.length && !a.size_hist.length);
+  $("#anTiles").innerHTML = tile(fmt(a.records), isMap ? "URLs" : "pages saved") + tile(fmt(a.hosts), "hosts") +
+    (a.median_chars != null ? tile(fmt(a.median_chars), "median text chars") + tile(fmt(a.short_pages), "short pages (&lt;200 chars)") : "") +
+    (a.size_hist.length ? tile(fmt(a.exact_duplicates), `exact duplicates <span class="faint">(${fmt(a.duplicate_groups)} groups)</span>`) : "") +
+    (a.on_topic != null ? tile(fmt(a.on_topic), `on topic <span class="faint">(${(100 * a.on_topic / (a.records || 1)).toFixed(0)}%)</span>`) : "") +
+    (s.harvest_rate != null ? tile((100 * s.harvest_rate).toFixed(1) + "%", "harvest rate") : "") +
+    (s.finished_reason ? tile(esc(s.finished_reason), "finished reason") : "");
+  const c = [];
+  c.push(chart(`Pages per host <span class="faint">(top ${Math.min(20, a.by_host.length)} of ${fmt(a.hosts)})</span>`, hbars(a.by_host.slice(0, 20), {link: "host", total: a.records}), "Click a host to browse its pages."));
+  if (a.by_depth.length) {  // depths past 15 go into one bucket: a long tail of single pages is unreadable as bars
+    const cut = 15, head = a.by_depth.filter(([d]) => +d <= cut).map(([d, n]) => [String(d), n, "depth " + d]);
+    const tail = a.by_depth.filter(([d]) => +d > cut), deep = tail.reduce((t, [, n]) => t + n, 0);
+    if (deep) head.push([`${cut + 1}+`, deep, `depth ${cut + 1} to ${Math.max(...tail.map(([d]) => +d))}`]);
+    c.push(chart("Pages per link depth", vbars(head), `Link hops from a start URL.${deep ? ` ${fmt(deep)} pages are deeper than ${cut} (deepest ${Math.max(...tail.map(([d]) => +d))}).` : ""}`));
+  }
+  if (a.timeline.length > 1) {
+    const every = Math.ceil(a.timeline.length / 5);
+    c.push(chart("Pages fetched per hour", vbars(a.timeline.map(([h, n]) => [h, n, h.replace("T", " ") + ":00 UTC"]), {every, xlab: r => r[0].slice(8, 10) + "/" + r[0].slice(5, 7) + " " + r[0].slice(11) + "h"}),
+      `Crawl throughput over time (UTC). Peak ${fmt(Math.max(...a.timeline.map(t => t[1])))} pages/hour.`));
+  }
+  if (a.size_hist.length) c.push(chart("Extracted text length (characters)", vbars(a.size_hist.map(([k, n]) => [k, n, k + " chars"])), `Median ${fmt(a.median_chars)}. Under 200 characters is usually a listing or hub page.`));
+  if (a.by_status.length) c.push(chart("HTTP status of saved pages", hbars(a.by_status.map(([k, n]) => [String(k), n]), {total: a.records})));
+  if (s.http_status_counts) c.push(chart("HTTP status of every response <span class='faint'>(spider summary)</span>", hbars(Object.entries(s.http_status_counts).sort((x, y) => y[1] - x[1]))));
+  const skip = s.skipped_unique_urls_by_reason || s.skipped_by_reason || (a.skip_reasons.length ? Object.fromEntries(a.skip_reasons) : null);
+  if (skip && Object.keys(skip).length) c.push(chart("Skipped URLs by reason", hbars(Object.entries(skip).sort((x, y) => y[1] - x[1])), "Filters in ircrawler/filters.py: tag archives, non-HTML files, login pages, query traps…"));
+  if (a.score_hist) c.push(chart("Topic score distribution", vbars(a.score_hist.map(([k, n]) => [String(k), n, "score ≥ " + k]))));
+  if (a.by_lang.length > 1) c.push(chart("Language", hbars(a.by_lang, {total: a.records})));
+  if (s.top_external_hosts) c.push(chart("Most-linked external hosts <span class='faint'>(not crawled)</span>", hbars(Object.entries(s.top_external_hosts).slice(0, 15))));
+  if (a.duplicate_examples.length) c.push(chart("Largest groups of identical text", `<table>${a.duplicate_examples.map(g => `<tr><td class="num"><span class="badge warn">${g.count}×</span></td><td>${g.urls.map(u => `<div class="ellip mono" style="max-width:520px">${esc(u)}</div>`).join("")}</td></tr>`).join("")}</table>`,
+    "Same normalized text under different URLs: candidates for canonicalization or a URL filter."));
+  $("#anCharts").innerHTML = c.join("");
+  $("#covSitemap").disabled = $("#covGo").disabled = isMap || !$("#covSitemap").options.length;
+  $("#covOut").innerHTML = "";
+}
+$("#anCharts").onclick = e => { const h = e.target.closest("[data-link]"); if (h) { pg = {offset: 0, preset: {"#pgHost": h.dataset.link}}; $("#pgDs").value = $("#anDs").value; show("pages"); } };
+$("#covGo").onclick = async () => {
+  $("#covOut").innerHTML = `<div class="empty">Comparing…</div>`;
+  try {
+    const c = await api("coverage", {ds: $("#anDs").value, sitemap: $("#covSitemap").value});
+    $("#covOut").innerHTML = `<div class="tiles" style="margin-top:14px">${tile(fmt(c.crawl), "crawl URLs") + tile(fmt(c.sitemap), "sitemap URLs (filtered)") + tile(fmt(c.both), "in both") +
+      tile(fmt(c.only_crawl), "only in crawl") + tile(fmt(c.only_sitemap), "only in sitemap") + tile(c.estimate ? "≈ " + fmt(c.estimate) : "n/a", "Lincoln–Petersen estimate")}</div>
+      <div class="grid g2">${chart("Only in sitemap, by host", hbars(c.only_sitemap_hosts), "Pages the crawl never reached.")}${chart("Only in crawl, by host", hbars(c.only_crawl_hosts), "Pages the sitemap does not declare.")}</div>
+      <details><summary>Sample URLs only in the sitemap</summary><div class="mono">${c.only_sitemap_sample.map(esc).join("<br>")}</div></details>`;
+  } catch (err) { $("#covOut").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+};
+
+/* ---------------- crawls ---------------- */
+const ARG_UI = {
+  start: ["Start URLs", "comma-separated; empty = the spider's default", "https://hust.edu.vn/"],
+  domains: ["Domains", "stay inside these (comma-separated)", "hust.edu.vn"],
+  include_subdomains: ["Subdomains", "", null],
+  max_pages_per_host: ["Max pages per host", "0 = no cap", "3000"],
+  max_depth: ["Max depth", "0 = no limit", "0"],
+  site: ["Site", "its robots.txt and sitemap.xml are read", "https://hust.edu.vn/"],
+  config: ["Topic file", "", null],
+};
+let spiders = null, topicsCache = [];
+async function renderArgs() {
+  spiders = spiders || await api("spiders");
+  const sp = $("#cSpider").value;
+  if (sp === "topic") topicsCache = await api("topics");
+  $("#cArgs").innerHTML = spiders.spiders[sp].map(a => {
+    const [lab, hint, ph] = ARG_UI[a] || [a, "", ""];
+    let input;
+    if (a === "include_subdomains") input = `<select data-arg="${a}"><option value="">spider default</option><option value="1">yes</option><option value="0">no</option></select>`;
+    else if (a === "config") input = `<select data-arg="${a}">${topicsCache.map(t => `<option value="${esc(t.name)}" ${t.ok ? "" : "disabled"}>${esc(t.name)}${t.ok ? ` · ${t.summary.keywords} keywords` : " (invalid)"}</option>`).join("")}</select>`;
+    else input = `<input type="text" data-arg="${a}" placeholder="${esc(ph)}">`;
+    return `<label>${lab}</label>${input}${hint ? `<div class="hint">${hint}</div>` : ""}`;
+  }).join("");
+  if (sp === "topic" && pendingTopic) { const s = $("#cArgs [data-arg=config]"); s.value = pendingTopic; pendingTopic = null; }
+}
+let pendingTopic = null;
+$("#cSpider").onchange = renderArgs;
+$("#cStart").onclick = async () => {
+  const args = {}; document.querySelectorAll("#cArgs [data-arg]").forEach(i => { if (i.value.trim()) args[i.dataset.arg] = i.value.trim(); });
+  const limits = {pages: $("#cPages").value, minutes: $("#cMinutes").value, cache: $("#cCache").checked ? "1" : ""};
+  try {
+    const r = await post("start", {spider: $("#cSpider").value, args, limits, note: $("#cNote").value});
+    say($("#cMsg"), `Started ${r.id}.`); await loadRuns(); openLog(r.id);
+  } catch (err) { say($("#cMsg"), err.message, "err"); }
+};
+$("#reindex").onclick = async e => {
+  if (!armed(e.target)) return;
+  try { const r = await post("reindex"); say($("#runMsg"), `Rebuilding the index (${r.input}). Search keeps answering from the old index until it finishes.`); await loadRuns(); openLog(r.id); }
+  catch (err) { say($("#runMsg"), err.message, "err"); }
+};
+function actions(x) {
+  const b = (act, label, cls = "") => `<button class="btn sm ${cls}" data-act="${act}" data-id="${esc(x.id)}">${label}</button>`;
+  const live = ["running", "pausing", "stopping"].includes(x.state), out = [];
+  if (x.state === "running" && x.kind === "crawl") out.push(b("pause", "Pause"), b("stop", "Stop"));
+  if (live) out.push(b("kill", "Kill", "danger"));
+  if (!live && x.kind === "crawl" && ["paused", "interrupted", "stopped", "killed", "failed"].includes(x.state)) out.push(b("resume", "Resume"));
+  if (!live && x.kind === "crawl" && x.progress.saved) out.push(`<button class="btn sm" data-open="pages" data-ds="output/runs/${esc(x.id)}/pages.jsonl">Browse</button>`, `<button class="btn sm" data-open="analysis" data-ds="output/runs/${esc(x.id)}/pages.jsonl">Analyse</button>`);
+  if (!live && x.spider === "hust" && x.progress.saved && !x.promoted) out.push(b("promote", "Use for index"));
+  if (!live && !x.promoted) out.push(b("delete", "Delete", "danger"));
+  return out.join("");
+}
+async function loadRuns() {
+  const r = await api("runs"); runsCache = r.runs; setLive(r);
+  if (!spiders) renderArgs();
+  const promoted = r.runs.find(x => x.promoted);
+  $("#idxInfo").textContent = promoted ? `index input: run ${promoted.id}` : "index input: output/hust_pages.jsonl(.gz)";
+  $("#reindex").disabled = !!r.current;
+  $("#cStart").disabled = !!r.current;
+  $("#runRows").innerHTML = r.runs.map(x => `<tr class="click" data-log-row="${esc(x.id)}" ${x.id === logRun ? 'style="background:var(--brand-soft)"' : ""}>
+      <td><b>${esc(x.kind === "reindex" ? "rebuild index" : x.spider)}</b> ${x.promoted ? '<span class="badge good">index input</span>' : ""}
+        <div class="faint mono">${esc(x.id)}</div>${x.note ? `<div class="muted" style="font-size:12.5px">${esc(x.note)}</div>` : ""}
+        ${x.limits && (x.limits.pages || x.limits.minutes) ? `<div class="faint" style="font-size:12px">limit ${[x.limits.pages && x.limits.pages + " pages", x.limits.minutes && x.limits.minutes + " min"].filter(Boolean).join(", ")}</div>` : ""}</td>
+      <td>${stateBadge(x.state)}${x.finished_reason && x.finished_reason !== x.state ? `<div class="faint" style="font-size:12px">${esc(x.finished_reason)}</div>` : ""}</td>
+      <td class="num">${fmt(x.progress.saved)}</td><td class="num">${fmt(x.progress.crawled)}</td>
+      <td class="num">${x.state === "running" && x.progress.pages_per_min != null ? x.progress.pages_per_min + "/min" : "–"}</td>
+      <td>${when(x.created)}</td><td>${x.ended ? when(x.ended) + `<div class="faint" style="font-size:12px">${dur((x.starts || [x.created]).slice(-1)[0], x.ended)}</div>` : x.state === "running" ? dur((x.starts || [x.created]).slice(-1)[0]) : "–"}</td>
+      <td><div class="acts">${actions(x)}</div></td></tr>`).join("") || `<tr><td colspan="8" class="empty">No jobs yet. Start one above.</td></tr>`;
+  if (!logRun && r.runs.length) openLog((r.runs.find(x => x.id === r.current) || r.runs[0]).id);
+  else if (logRun) renderRunTiles();
+}
+$("#runRows").onclick = async e => {
+  const btn = e.target.closest("button[data-act]");
+  if (btn) {
+    const act = btn.dataset.act;
+    if (["kill", "delete", "promote"].includes(act) && !armed(btn)) return;
+    try {
+      await post(act, {id: btn.dataset.id});
+      say($("#runMsg"), {pause: "Pausing: Scrapy finishes the pages in flight and saves its queue; Resume continues from there.", stop: "Stopping…", kill: "Killed.",
+        resume: "Resumed.", delete: "Deleted.", promote: "This crawl is now the index input. Rebuild the search index to use it."}[act]);
+      if (act === "delete" && logRun === btn.dataset.id) { logRun = null; $("#log").innerHTML = ""; }
+      await loadRuns();
+    } catch (err) { say($("#runMsg"), err.message, "err"); }
+    return;
+  }
+  const tr = e.target.closest("tr[data-log-row]");
+  if (tr && !e.target.closest("button")) openLog(tr.dataset.logRow);
+};
+function renderRunTiles() {
+  const x = runsCache.find(r => r.id === logRun); if (!x) return;
+  const p = x.progress;
+  $("#logTitle").innerHTML = `Log · <span class="mono">${esc(x.id)}</span> ${stateBadge(x.state)}`;
+  $("#runTiles").innerHTML = x.kind === "reindex" ? "" : tile(fmt(p.saved), "items saved") + tile(fmt(p.crawled), "responses") +
+    tile(p.pages_per_min != null ? p.pages_per_min + "/min" : "–", "crawl rate") + tile(fmt(p.errors), "errors in log tail");
+}
+async function openLog(id) {
+  logRun = id; logOffset = 0; $("#log").innerHTML = "";
+  document.querySelectorAll("#runRows tr").forEach(tr => tr.style.background = tr.dataset.logRow === id ? "var(--brand-soft)" : "");
+  renderRunTiles(); await pollLog();
+}
+function colorLog(t) {
+  return esc(t).split("\n").map(l => / ERROR[: ]|Traceback/.test(l) ? `<span class="e">${l}</span>` : / WARNING[: ]/.test(l) ? `<span class="w">${l}</span>` : /Crawled \d+ pages|=====|Spider closed|Counted/.test(l) ? `<span class="s">${l}</span>` : l).join("\n");
+}
+async function pollLog() {
+  if (!logRun) return;
+  try {
+    const r = await api("log", {id: logRun, offset: logOffset});
+    if (r.text) {
+      const el = $("#log"); el.insertAdjacentHTML("beforeend", colorLog(r.text));
+      if (el.childNodes.length > 4000) el.innerHTML = el.innerHTML.slice(-200000);
+      if ($("#logFollow").checked) el.scrollTop = el.scrollHeight;
+    }
+    logOffset = r.offset;
+  } catch { /* the run was deleted */ }
+}
+function setLive(r) {
+  const cur = r.runs.find(x => x.id === r.current);
+  $("#live").classList.toggle("on", !!cur);
+  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
+}
+setInterval(async () => {
+  const tab = location.hash.slice(1) || "overview";
+  if (document.hidden) return;
+  if (tab === "crawls") { await pollLog(); const busy = runsCache.some(x => ["running", "pausing", "stopping"].includes(x.state)); if (busy || Date.now() % 10000 < 2100) await loadRuns(); }
+  else { try { const r = await api("runs"); runsCache = r.runs; setLive(r); } catch {} }
+}, 2000);
+
+/* ---------------- topics ---------------- */
+let tCurrent = null;
+async function loadTopics() {
+  topicsCache = await api("topics");
+  $("#tList").innerHTML = topicsCache.map(t => `<div data-t="${esc(t.name)}" class="${t.name === tCurrent ? "on" : ""}"><span>${esc(t.name)}</span>${t.ok ? `<span class="faint">${t.summary.keywords} kw</span>` : '<span class="badge bad">invalid</span>'}</div>`).join("") || `<div class="faint">No topic files.</div>`;
+  if (!tCurrent && topicsCache.length) openTopic(topicsCache[0].name);
+}
+async function openTopic(name) {
+  const r = await api("topic", {name}); tCurrent = name;
+  $("#tName").value = name; $("#tText").value = r.text; $("#tMsg").textContent = "";
+  document.querySelectorAll("#tList [data-t]").forEach(d => d.classList.toggle("on", d.dataset.t === name));
+}
+$("#tList").onclick = e => { const d = e.target.closest("[data-t]"); if (d) openTopic(d.dataset.t); };
+$("#tNew").onclick = () => { tCurrent = null; $("#tName").value = "my_topic.yaml"; $("#tName").focus();
+  $("#tText").value = ($("#tText").value || "").replace(/^name:.*$/m, "name: my-topic"); say($("#tMsg"), "Copied the open topic as a starting point. Pick a new file name and Save.", "ok"); };
+const topicMsg = r => r.ok ? `OK: “${r.summary.name}”, ${r.summary.seeds} seed(s), ${r.summary.keywords} keywords, min_score ${r.summary.min_score}, max_depth ${r.summary.max_depth}, domains ${r.summary.domains.join(", ")}` : r.error;
+$("#tCheck").onclick = async () => { try { const r = await post("topic/check", {text: $("#tText").value}); say($("#tMsg"), topicMsg(r), r.ok ? "ok" : "err"); } catch (err) { say($("#tMsg"), err.message, "err"); } };
+$("#tSave").onclick = async () => {
+  try { const r = await post("topic/save", {name: $("#tName").value.trim(), text: $("#tText").value});
+    say($("#tMsg"), r.ok ? "Saved. " + topicMsg(r) : "Not saved: " + r.error, r.ok ? "ok" : "err");
+    if (r.ok) { tCurrent = $("#tName").value.trim(); loadTopics(); } } catch (err) { say($("#tMsg"), err.message, "err"); }
+};
+$("#tCrawl").onclick = () => { pendingTopic = $("#tName").value.trim(); $("#cSpider").value = "topic"; show("crawls"); renderArgs(); };
+
+/* ---------------- start ---------------- */
+const TABS = ["overview", "pages", "analysis", "crawls", "topics"];
+addEventListener("hashchange", () => { const t = location.hash.slice(1).split("&")[0]; if (TABS.includes(t) && !$("#" + t).classList.contains("on")) show(t); });
+show(TABS.includes(location.hash.slice(1).split("&")[0]) ? location.hash.slice(1).split("&")[0] : "overview");
+</script>
+</body>
+</html>

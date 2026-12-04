@@ -9,6 +9,7 @@
 #   2. installs requirements into the server's .venv-docker (no-op when nothing changed)
 #   3. rebuilds the index when REBUILD_INDEX=true
 #   4. restarts the infoseek-web container and checks that search answers
+#   5. restarts the crawler dashboard (infoseek-crawler) if it exists and no crawl is running in it
 set -euo pipefail
 
 ROOT=${INFOSEEK_ROOT:-/home/ruven/infoseek}
@@ -42,6 +43,23 @@ else
   echo "== 3. index kept (run the workflow by hand with 'rebuild index' to rebuild it)"
 fi
 
+restart_dashboard() {  # the crawler dashboard (deploy/README.md), only once it has been set up
+  if ! docker inspect infoseek-crawler >/dev/null 2>&1; then
+    echo "== 5. no infoseek-crawler container: dashboard not set up, skipped"
+    return 0
+  fi
+  # restarting would kill a crawl started from the dashboard, so leave it running on the old code
+  busy=$(docker exec infoseek-crawler python3 -c "
+import json, urllib.request
+print(json.load(urllib.request.urlopen('http://127.0.0.1:8089/api/runs')).get('current') or '')" 2>/dev/null || true)
+  if [ -n "$busy" ]; then
+    echo "== 5. job $busy is running in the dashboard: not restarting infoseek-crawler (restart it by hand later)"
+    return 0
+  fi
+  echo "== 5. restart infoseek-crawler"
+  docker restart infoseek-crawler >/dev/null
+}
+
 echo "== 4. restart infoseek-web"
 docker restart infoseek-web >/dev/null
 for i in $(seq 1 30); do
@@ -51,6 +69,7 @@ r = json.load(urllib.request.urlopen('http://127.0.0.1:8088/api/search?q=hoc+phi
 assert r['hits'], 'search returned nothing'
 print('search OK:', r['hits'][0]['_source']['title'])" 2>/dev/null; then
     echo "deployed $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo '')"
+    restart_dashboard
     exit 0
   fi
   sleep 2

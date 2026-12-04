@@ -13,6 +13,24 @@ Three spiders for the IT4863 Information Retrieval assignments:
 | `sitemap_urls` | **T2**: list the URLs the site declares in its `sitemap.xml`, to compare with the crawl | `output/sitemap_urls.jsonl` |
 | `topic` | **Group project (BTL)**: focused crawler for a topic you choose | `output/topic_pages.jsonl`, `output/topic_summary_<config>.json` |
 
+## Dashboard
+
+`dashboard/` is a web UI for this crawler: browse and analyse every crawl output, start, pause, resume and stop crawls with a live log, edit topic files, and hand a new `hust` crawl to the search index. Live at https://infoseek.lattana.me/crawler/ (password, as for /judge; setup in [`deploy/README.md`](deploy/README.md)). Locally, after the setup below:
+
+```bash
+python dashboard/server.py            # http://127.0.0.1:8089/
+```
+
+| Tab | What it shows / does |
+|---|---|
+| Overview | every pages file in `output/` and every dashboard job, with record counts |
+| Pages | the pages of one crawl: search (diacritics optional), filter by host, depth, status, language, short text, duplicates, topic score; click a page for its text, metadata, headings and links |
+| Analysis | pages per host, link depth, fetches per hour, text length, HTTP status, skipped URLs by reason, language, external hosts, groups of identical text; coverage against `sitemap_urls.jsonl` with the Lincoln–Petersen estimate |
+| Crawls | start any of the four spiders with its options and a page/time limit; pause (Ctrl+C once, the queue is kept in `job/`), resume, stop, kill; live log and counters. *Use for index* copies a finished `hust` crawl to `output/hust_pages.jsonl` (the old one is kept as `hust_pages.prev.jsonl`), and *Rebuild search index* runs `search-engine/build_index.py` |
+| Topics | edit `topics/*.yaml`, checked with the same parser the topic spider uses before saving |
+
+Each job lives in `output/runs/<id>/` (`run.json`, `crawl.log`, `pages.jsonl`, the spider's summary and skipped files, and the `job/` queue). One job runs at a time, and the politeness settings below can't be changed from the dashboard.
+
 ## Setup
 
 Use Python 3.10 or newer.

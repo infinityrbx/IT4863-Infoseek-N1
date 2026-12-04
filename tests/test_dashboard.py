@@ -1,0 +1,171 @@
+"""Crawler dashboard: data layer, command building (what a crawl may and may not be started with), HTTP guards.
+No network: crawls are not actually run here."""
+import gzip
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "dashboard"), str(ROOT)]
+
+import data  # noqa: E402
+import runs  # noqa: E402
+import server  # noqa: E402
+
+PAGES = [
+    {"url": "https://ts.hust.edu.vn/a", "host": "ts.hust.edu.vn", "depth": 0, "status": 200, "title": "Tuyển sinh 2025",
+     "lang": "vi", "fetched_at": "2026-11-22T10:01:00+00:00", "text": "điểm chuẩn năm nay", "text_chars": 18},
+    {"url": "https://ts.hust.edu.vn/b", "host": "ts.hust.edu.vn", "depth": 1, "status": 200, "title": "Học phí",
+     "lang": "vi", "fetched_at": "2026-11-22T10:30:00+00:00", "text": "điểm chuẩn năm nay", "text_chars": 18},
+    {"url": "https://soict.hust.edu.vn/", "host": "soict.hust.edu.vn", "depth": 1, "status": 404, "title": "Not found",
+     "lang": "en", "fetched_at": "2026-11-22T11:00:00+00:00", "text": "x" * 3000, "text_chars": 3000},
+]
+
+
+@pytest.fixture
+def crawler(tmp_path, monkeypatch):
+    """A throwaway crawler folder with one gzipped pages file, a sitemap and a summary."""
+    out = tmp_path / "output"
+    out.mkdir()
+    with gzip.open(out / "hust_pages.jsonl.gz", "wt", encoding="utf-8") as f:
+        for p in PAGES:
+            f.write(json.dumps(p, ensure_ascii=False) + "\n")
+        f.write('{"url": "https://broken')  # a line still being written
+    (out / "hust_summary.json").write_text(json.dumps({"finished_reason": "shutdown"}))
+    (out / "sitemap_urls.jsonl").write_text("\n".join(json.dumps(r) for r in [
+        {"url": "https://ts.hust.edu.vn/a", "skip_reason": None},
+        {"url": "https://ts.hust.edu.vn/c", "skip_reason": None},
+        {"url": "https://ts.hust.edu.vn/tag/x", "skip_reason": "tag_archive"}]))
+    (tmp_path / "topics").mkdir()
+    (tmp_path / "topics" / "t.yaml").write_text((ROOT / "topics" / "example_tuyen_sinh.yaml").read_text("utf-8"), "utf-8")
+    for mod, attrs in ((data, {"CRAWLER": tmp_path, "OUTPUT": out, "RUNS": out / "runs"}),
+                       (runs, {"CRAWLER": tmp_path, "OUTPUT": out, "RUNS": out / "runs", "TOPICS": tmp_path / "topics",
+                               "INDEX_INPUT": out / "hust_pages.jsonl"})):
+        for k, v in attrs.items():
+            monkeypatch.setattr(mod, k, v)
+    data._cache.clear()
+    return tmp_path
+
+
+def test_datasets_analysis_and_browse(crawler):
+    ids = {d["id"] for d in data.list_datasets()}
+    assert ids == {"output/hust_pages.jsonl.gz", "output/sitemap_urls.jsonl"}
+    a = data.analysis("output/hust_pages.jsonl.gz")
+    assert a["records"] == 3 and a["bad_lines"] == 1
+    assert a["by_host"][0] == ("ts.hust.edu.vn", 2)
+    assert a["exact_duplicates"] == 1 and a["short_pages"] == 2
+    assert a["summary"]["finished_reason"] == "shutdown"
+    assert a["timeline"] == [("2026-11-22T10", 2), ("2026-11-22T11", 1)]
+    # search ignores diacritics and case; filters combine
+    assert [r["url"] for r in data.browse("output/hust_pages.jsonl.gz", q="TUYEN SINH")["rows"]] == ["https://ts.hust.edu.vn/a"]
+    assert data.browse("output/hust_pages.jsonl.gz", host="ts.hust.edu.vn", depth="1")["total"] == 1
+    assert data.browse("output/hust_pages.jsonl.gz", status="404")["rows"][0]["host"] == "soict.hust.edu.vn"
+    assert data.page("output/hust_pages.jsonl.gz", 2)["title"] == "Not found"
+
+
+def test_coverage_against_sitemap(crawler):
+    c = data.coverage("output/hust_pages.jsonl.gz")
+    assert (c["crawl"], c["sitemap"], c["both"]) == (3, 2, 1)   # the tag archive is filtered out
+    assert c["estimate"] == 6
+
+
+@pytest.mark.parametrize("ds", ["../secrets.jsonl", "output/../output/hust_summary.json", "/etc/passwd", "output/nope.jsonl"])
+def test_datasets_outside_output_are_refused(crawler, ds):
+    with pytest.raises(ValueError):
+        data.resolve(ds)
+
+
+def test_build_command_allows_only_known_options(crawler):
+    d = crawler / "output" / "runs" / "20260101-000000-hust"
+    cmd = runs.build_command("hust", {"start": "https://ts.hust.edu.vn/", "include_subdomains": "0"},
+                             {"pages": "50", "minutes": "2", "cache": "1"}, d)
+    assert cmd[1:5] == ["-m", "scrapy", "crawl", "hust"]
+    assert "CLOSESPIDER_PAGECOUNT=50" in cmd and "CLOSESPIDER_TIMEOUT=120" in cmd and "HTTPCACHE_ENABLED=1" in cmd
+    assert cmd[cmd.index("-O") + 1] == "output/runs/20260101-000000-hust/pages.jsonl"
+    assert "-o" in runs.build_command("hust", {}, {}, d, resume=True)
+    assert runs.build_command("topic", {"config": "t.yaml"}, {}, d)[6] == "config=topics/t.yaml"
+    for spider, args, limits in [
+        ("hust", {"start": "x; rm -rf /"}, {}),
+        ("hust", {"DOWNLOAD_DELAY": "0"}, {}),                # settings are not spider options
+        ("hust", {}, {"DOWNLOAD_DELAY": "0"}),               # and not limits either
+        ("hust", {"domains": "hust.edu.vn -s X=1"}, {}),
+        ("hust", {}, {"pages": "-5"}),
+        ("topic", {"config": "../../etc/passwd"}, {}),
+        ("shell", {}, {}),
+    ]:
+        with pytest.raises(ValueError):
+            runs.build_command(spider, args, limits, d)
+    assert not any("DOWNLOAD_DELAY" in c or "ROBOTSTXT" in c for c in cmd)
+
+
+def test_topic_check_and_save(crawler):
+    ok = runs.check_topic((crawler / "topics" / "t.yaml").read_text("utf-8"))
+    assert ok["ok"] and ok["summary"]["keywords"] == 11
+    assert not runs.check_topic("name: x\nseeds: []\nkeywords: [a]\n")["ok"]
+    assert not runs.check_topic("name: x\nbogus_key: 1\n")["ok"]
+    assert not runs.save_topic("new.yaml", "name: [")["ok"]
+    assert not (crawler / "topics" / "new.yaml").exists()
+    with pytest.raises(ValueError):
+        runs.save_topic("../evil.yaml", "x")
+
+
+def test_promote_keeps_previous_index_input(crawler):
+    out = crawler / "output"
+    (out / "hust_pages.jsonl").write_text("old\n")
+    for rid, spider in (("20260101-000000-hust", "hust"), ("20260102-000000-topic", "topic")):
+        (out / "runs" / rid).mkdir(parents=True)
+        (out / "runs" / rid / "pages.jsonl").write_text('{"url": "https://a"}\n')
+        runs.write({"id": rid, "kind": "crawl", "spider": spider, "state": "finished"})
+    runs.promote("20260101-000000-hust")
+    assert (out / "hust_pages.jsonl").read_text() == '{"url": "https://a"}\n'
+    assert (out / "hust_pages.prev.jsonl").read_text() == "old\n"
+    with pytest.raises(RuntimeError):
+        runs.promote("20260102-000000-topic")   # no page text for the index
+    with pytest.raises(RuntimeError):
+        runs.delete("20260101-000000-hust")     # it feeds the index
+
+
+def test_recover_marks_dead_runs_interrupted(crawler):
+    (crawler / "output" / "runs" / "20260101-000000-hust").mkdir(parents=True)
+    runs.write({"id": "20260101-000000-hust", "kind": "crawl", "state": "running", "pid": 2 ** 22 + 12345})
+    runs.recover()
+    assert runs.read("20260101-000000-hust")["state"] == "interrupted"
+
+
+@pytest.fixture
+def http(crawler):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+
+
+def _req(url, body=None, headers=None):
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers=headers or {})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_http_page_api_and_post_guards(http):
+    code, page = _req(http + "/")
+    assert code == 200 and server.TOKEN.encode() in page
+    assert _req(http + "/crawler/api/datasets")[0] == 200          # works under the /crawler prefix too
+    code, body = _req(http + "/api/pages?ds=output/hust_pages.jsonl.gz&q=hoc+phi")
+    assert json.loads(body)["total"] == 1
+    assert _req(http + "/api/page?ds=../../etc/passwd&i=0")[0] == 400
+    # POSTs need the page's token, and a foreign Origin is refused even with it
+    assert _req(http + "/api/start", {"spider": "hust"})[0] == 403
+    assert _req(http + "/api/start", {"spider": "hust"}, {"X-Token": "wrong"})[0] == 403
+    assert _req(http + "/api/topic/check", {"text": "x"}, {"X-Token": server.TOKEN, "Origin": "https://evil.example"})[0] == 403
+    code, body = _req(http + "/api/topic/check", {"text": "name: x\n"}, {"X-Token": server.TOKEN})
+    assert code == 200 and json.loads(body)["ok"] is False
+    assert _req(http + "/api/start", {"spider": "hust", "args": {"start": "file:///etc"}}, {"X-Token": server.TOKEN})[0] == 400
