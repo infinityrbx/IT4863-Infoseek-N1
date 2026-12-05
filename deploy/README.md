@@ -4,12 +4,45 @@
 
 | Job | Runs on | When | What |
 |---|---|---|---|
-| Tests | GitHub (ubuntu-latest) | every push to `main` and every pull request | crawler tests, search-engine tests (no Elasticsearch needed), JavaScript check of the two web pages |
-| Deploy | self-hosted runner on infinity-server | after Tests pass on a push to `main`, or when started by hand | `deploy/deploy.sh`: copy the code to `~/infoseek`, install requirements, restart `infoseek-web`, check that search answers |
+| Tests | GitHub (ubuntu-latest) | every push to `main` and every pull request | crawler tests, search-engine tests (no Elasticsearch needed), JavaScript check of the three web pages |
+| Deploy | self-hosted runner on infinity-server | after Tests pass on a push to `main`, or when started by hand | `deploy/deploy.sh`: copy the code to `~/infoseek`, install requirements, restart `infoseek-web`, check that search answers, restart the crawler dashboard if no crawl is running in it |
 
 To rebuild the index (after a new crawl is committed), open **Actions → CI/CD → Run workflow**, tick *Rebuild the Elasticsearch index*, and run it on `main`. Started by hand, the workflow deploys the branch you pick.
 
-The deploy never overwrites what lives only on the server: `eval/qrels.tsv` (judgments made at /judge), `eval/pool.json`, `eval/runs/`, `eval/results*.md`, `weights.json`, the `.venv-docker` environment and the Elasticsearch data.
+The deploy never overwrites what lives only on the server: the crawler dashboard's jobs (`crawler/output/runs/`), the promoted index input (`crawler/output/hust_pages.jsonl`), `eval/qrels.tsv` (judgments made at /judge), `eval/pool.json`, `eval/runs/`, `eval/results*.md`, `weights.json`, the `.venv-docker` environment and the Elasticsearch data.
+
+## Crawler dashboard on infinity-server (one-time setup)
+
+The dashboard (`dashboard/`, see the main README) runs as its own container, `infoseek-crawler`, next to `infoseek-web`. It listens on 127.0.0.1:8089 only and is published at https://infoseek.lattana.me/crawler/ behind the same password as /judge. Until this setup is done, the deploy simply skips it.
+
+1. Start the container (`ssh infinity-server`). It makes `crawler/.venv-docker` with the crawler's requirements on first start, and reuses it afterwards. `--network host` lets it reach Elasticsearch for "Rebuild search index".
+   ```bash
+   docker run -d --name infoseek-crawler --restart unless-stopped --network host \
+     --user "$(stat -c %u:%g ~/infoseek)" -e HOME=/tmp \
+     -v /home/ruven/infoseek:/home/ruven/infoseek -w /home/ruven/infoseek/crawler \
+     python:3.13-slim sh -c '[ -x .venv-docker/bin/python ] || python -m venv .venv-docker; \
+       .venv-docker/bin/pip install -q --disable-pip-version-check -r requirements.txt && \
+       exec .venv-docker/bin/python dashboard/server.py --port 8089'
+   docker logs -f infoseek-crawler        # wait for "Crawler dashboard on http://127.0.0.1:8089/"
+   ```
+2. Add it to the Caddyfile, inside the `infoseek.lattana.me { ... }` block and above the existing `reverse_proxy 127.0.0.1:8088`. Reuse the bcrypt hash of the /judge password (or make a new one with `caddy hash-password`). Every path under /crawler needs the password, the page and its API alike.
+   ```caddy
+   redir /crawler /crawler/
+   handle_path /crawler/* {
+       basic_auth {
+           rb <bcrypt hash>
+       }
+       reverse_proxy 127.0.0.1:8089
+   }
+   ```
+   Then `caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy` (or however Caddy runs there).
+3. Check: `curl -sI https://infoseek.lattana.me/crawler/` answers 401, and the page opens with the password.
+
+Protection, in layers: the port is bound to 127.0.0.1, so only Caddy reaches it; Caddy asks for the password on every request; and every action (start, pause, stop, kill, delete, promote, rebuild, save topic) needs a token that is only in the page itself, and is refused when another site's Origin sends it, so a malicious page can't use your logged-in browser to start a crawl. Crawls always use the polite settings in `ircrawler/settings.py`: the dashboard can only set a page limit, a time limit and the HTTP cache.
+
+A deploy restarts `infoseek-crawler` to load new code, except while a crawl is running in it (restarting would cut the crawl off). After such a deploy, restart it by hand once the crawl is done: `docker restart infoseek-crawler`. A crawl cut off by a restart shows as *interrupted* and can be resumed.
+
+To remove it: `docker rm -f infoseek-crawler`, and delete the Caddy block.
 
 ## The runner on infinity-server
 

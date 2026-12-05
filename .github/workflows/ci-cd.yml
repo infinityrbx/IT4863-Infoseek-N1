@@ -33,7 +33,7 @@ jobs:
         run: python -m pytest -q tests search-engine/tests
       - name: Web pages' JavaScript parses
         run: |
-          for f in search-engine/ui.html search-engine/judge.html; do
+          for f in search-engine/ui.html search-engine/judge.html dashboard/index.html; do
             python -c "import re,sys; print(re.search(r'<script>(.*)</script>', open(sys.argv[1]).read(), re.S).group(1))" "$f" > /tmp/page.js
             node --check /tmp/page.js && echo "$f OK"
           done
