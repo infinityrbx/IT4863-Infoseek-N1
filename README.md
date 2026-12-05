@@ -13,6 +13,25 @@ Three spiders for the IT4863 Information Retrieval assignments:
 | `sitemap_urls` | **T2**: list the URLs the site declares in its `sitemap.xml`, to compare with the crawl | `output/sitemap_urls.jsonl` |
 | `topic` | **Group project (BTL)**: focused crawler for a topic you choose | `output/topic_pages.jsonl`, `output/topic_summary_<config>.json` |
 
+## Merging pages crawled elsewhere
+
+Some hosts refuse the server (it is in Laos): `ts.hust.edu.vn`, for example, answers from Vietnam but
+not from infinity-server. Crawl those from a machine that reaches them, and drop the result next to the
+server's crawl as `output/extra_<name>_pages.jsonl(.gz)`. `search-engine/build_index.py` reads
+`output/hust_pages.jsonl` first and then every `output/extra_*_pages.jsonl*` (a URL already read keeps its
+first copy), and the dashboard lists these files like any other pages file. Deploys don't touch them.
+
+```bash
+# on the Mac: only the blocked hosts, nothing else
+python -m scrapy crawl hust -a start=https://ts.hust.edu.vn/ -a domains=ts.hust.edu.vn \
+  -a include_subdomains=0 -a seeds_file= -a summary=output/extra_mac_summary.json \
+  -O output/extra_mac_pages.jsonl -s JOBDIR=crawls/extra_mac
+gzip -kf output/extra_mac_pages.jsonl
+scp output/extra_mac_pages.jsonl.gz infinity-server:infoseek/crawler/output/
+```
+
+Then *Rebuild search index* in the dashboard (or Actions → CI/CD with *Rebuild the Elasticsearch index*).
+
 ## Dashboard
 
 `dashboard/` is a web UI for this crawler: browse and analyse every crawl output, start, pause, resume and stop crawls with a live log, edit topic files, and hand a new `hust` crawl to the search index. Live at https://infoseek.lattana.me/crawler/ (password, as for /judge; setup in [`deploy/README.md`](deploy/README.md)). Locally, after the setup below:

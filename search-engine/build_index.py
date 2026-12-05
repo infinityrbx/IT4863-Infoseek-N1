@@ -4,6 +4,8 @@
     python3 build_index.py --limit 2000 --no-seg   # quick trial
 
 Input:  <crawler>/output/hust_pages.jsonl(.gz)   page text from the hust spider
+        <crawler>/output/extra_*_pages.jsonl(.gz) more pages merged in, e.g. hosts that block the
+                                                  server, crawled elsewhere (README: "Merging pages")
         data/links.jsonl.gz                       link graph, from links_from_cache.py
 Output: the "hust" index, and data/index_report.json (counts, duplicates, top PageRank pages)
 
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import glob
 import gzip
 import hashlib
 import json
@@ -44,6 +47,7 @@ sys.path.insert(0, CRAWLER)
 from ircrawler.urlnorm import page_key  # noqa: E402
 
 CRAWL = os.path.join(CRAWLER, "output", "hust_pages.jsonl")
+EXTRA = os.path.join(CRAWLER, "output", "extra_*_pages.jsonl*")
 LINKS = os.path.join(HERE, "data", "links.jsonl.gz")
 REPORT = os.path.join(HERE, "data", "index_report.json")
 GENERIC_ANCHORS = {"", "website", "chi tiết", "xem chi tiết", "xem thêm", "đọc thêm", "tại đây", "here",
@@ -61,15 +65,17 @@ def doc_id(key: str) -> str:
     return hashlib.sha1(key.encode()).hexdigest()[:16]
 
 
-def load_pages(path, limit=0):
+def load_pages(paths, limit=0):
+    """Pages from one or more files; a URL already read keeps its first copy."""
     pages = {}
-    for line in open_any(path):
-        p = json.loads(line)
-        if not (p.get("title") or p.get("text")):
-            continue
-        pages.setdefault(page_key(p["url"]), p)
-        if limit and len(pages) >= limit:
-            break
+    for path in [paths] if isinstance(paths, str) else paths:
+        for line in open_any(path):
+            p = json.loads(line)
+            if not (p.get("title") or p.get("text")):
+                continue
+            pages.setdefault(page_key(p["url"]), p)
+            if limit and len(pages) >= limit:
+                break
     # keep the shallowest, shortest URL when two pages are duplicates
     return dict(sorted(pages.items(), key=lambda kv: (int(kv[1].get("depth") or 0), len(kv[0]))))
 
@@ -164,6 +170,8 @@ def seg_pair(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--crawl", default=CRAWL)
+    ap.add_argument("--extra", nargs="*", default=sorted(glob.glob(EXTRA)),
+                    help="more pages files merged after --crawl (default: output/extra_*_pages.jsonl*)")
     ap.add_argument("--links", default=LINKS)
     ap.add_argument("--limit", type=int, default=0, help="index only the first N pages (trial)")
     ap.add_argument("--no-seg", action="store_true", help="skip pyvi word segmentation (faster)")
@@ -171,8 +179,8 @@ def main():
     args = ap.parse_args()
     t0 = time.time()
 
-    pages = load_pages(args.crawl, args.limit)
-    print(f"1. {len(pages)} pages read from {args.crawl}")
+    pages = load_pages([args.crawl, *args.extra], args.limit)
+    print(f"1. {len(pages)} pages read from {', '.join([args.crawl, *args.extra])}")
     dup_of = find_duplicates(pages)
     keep = [k for k in pages if k not in dup_of]
     keep_set = set(keep)

@@ -62,3 +62,15 @@ def test_link_parser_reads_anchor_text_and_alt():
     p.feed('<base href="https://hust.edu.vn/"><a href="/ts">Tuyển <b>sinh</b></a><a href="x"><img alt="Logo"></a>')
     assert p.base == "https://hust.edu.vn/"
     assert [(h, "".join(t).strip(), alt) for h, t, alt in p.links] == [("/ts", "Tuyển sinh", ""), ("x", "", "Logo")]
+
+
+def test_load_pages_merges_extra_files(tmp_path):
+    import json
+    main, extra = tmp_path / "hust_pages.jsonl", tmp_path / "extra_mac_pages.jsonl"
+    main.write_text(json.dumps({"url": "https://hust.edu.vn/a", "title": "main"}) + "\n", encoding="utf-8")
+    extra.write_text("".join(json.dumps(p) + "\n" for p in [
+        {"url": "https://hust.edu.vn/a", "title": "extra copy"},
+        {"url": "https://ts.hust.edu.vn/", "title": "ts"},
+        {"url": "https://ts.hust.edu.vn/empty"}]), encoding="utf-8")
+    pages = build_index.load_pages([str(main), str(extra)])
+    assert sorted(p["title"] for p in pages.values()) == ["main", "ts"]
