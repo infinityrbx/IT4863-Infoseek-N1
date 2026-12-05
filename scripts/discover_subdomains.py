@@ -35,6 +35,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import sys
 import time
 import urllib.error
@@ -48,6 +49,10 @@ sys.path.insert(0, str(ROOT))
 
 from ircrawler.filters import EXCLUDED_HOSTS  # noqa: E402
 from ircrawler.settings import USER_AGENT  # noqa: E402
+
+# The spider doesn't check certificates (Scrapy's default), so the probe mustn't either: several
+# content hosts (congdoan, sie, tuyendung, tccb, ithub) have broken chains and would be marked unreachable.
+NO_VERIFY = ssl._create_unverified_context()
 
 DOMAIN = "hust.edu.vn"
 HOST_RE = re.compile(r"\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+hust\.edu\.vn)\b", re.I)
@@ -191,7 +196,7 @@ def probe(host: str, timeout: int) -> dict:
         url = f"{scheme}://{host}/"
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=NO_VERIFY) as r:
                 status, final, ctype = r.status, r.geturl(), r.headers.get("Content-Type", "")
                 body = r.read(200_000).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
