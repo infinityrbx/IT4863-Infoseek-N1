@@ -294,6 +294,38 @@ def coverage(ds: str, sitemap: str = "output/sitemap_urls.jsonl") -> dict:
             "only_crawl_sample": sorted(only_c)[:25], "only_sitemap_sample": sorted(only_s)[:25]}
 
 
+# --------------------------------------------------------------------------- subdomains
+def subdomains(ds: str = "") -> dict:
+    """Hosts found by scripts/discover_subdomains.py, each with how many pages dataset ds holds for it.
+    Hosts that the crawl reached but discovery never listed are added with verdict "crawled only"."""
+    SUBDOMAINS, SEEDS = OUTPUT / "subdomains.json", OUTPUT / "subdomain_seeds.txt"
+    found = read_json(SUBDOMAINS) or {}
+    hosts = {h["host"]: dict(h) for h in found.get("hosts", []) if isinstance(h, dict) and h.get("host")}
+    seeds = set()
+    if SEEDS.exists():
+        seeds = {ln.split("#", 1)[0].strip() for ln in SEEDS.read_text(encoding="utf-8").splitlines()} - {""}
+    pages, chars = Counter(), Counter()
+    if ds:
+        for r in load(ds)["rows"]:
+            pages[r["host"]] += 1
+            chars[r["host"]] += r["chars"] or 0
+    for h in pages:
+        if h not in hosts and (h == "hust.edu.vn" or h.endswith(".hust.edu.vn")):
+            hosts[h] = {"host": h, "verdict": "crawled only", "sources": ["crawl"]}
+    rows = []
+    for h, rec in hosts.items():
+        rec.update(pages=pages.get(h, 0), chars=chars.get(h, 0), seed=h in seeds)
+        rows.append(rec)
+    rows.sort(key=lambda r: (-r["pages"], r["verdict"] != "live", r["host"]))
+    verdicts = Counter(r["verdict"] for r in rows)
+    live = [r for r in rows if r["verdict"] == "live"]
+    return {"generated_at": found.get("generated_at"), "dataset": ds or None, "rows": rows,
+            "counts": dict(verdicts), "sources": dict(Counter(s for r in rows for s in r.get("sources", []))),
+            "seeds": len(seeds), "hosts_crawled": sum(1 for r in rows if r["pages"]),
+            "live_not_crawled": sum(1 for r in live if not r["pages"]),
+            "file": str(SUBDOMAINS.relative_to(CRAWLER)) if SUBDOMAINS.exists() else None}
+
+
 def warm(names=None):
     """Load datasets in the background so the first page view is fast."""
     def go():

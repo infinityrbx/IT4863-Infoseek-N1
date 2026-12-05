@@ -76,3 +76,13 @@ def test_spider_merges_seeds_file(tmp_path):
     assert "https://sami.hust.edu.vn/" in urls and "https://nxbbk.hust.edu.vn/" in urls
     assert len(urls) == len(set(urls)) == 1 + len(set(SUBDOMAIN_SEEDS)) + 2
     assert default_start_urls(tmp_path / "missing.txt") == default_start_urls("")
+
+
+def test_infra_hosts_are_never_seeds(monkeypatch):
+    for h in ("crl-root-ca", "intermediate-ca", "hosting-cwp152", "bkoffice-api", "baotri", "test", "hust-dev",
+              "drive", "lms-sepd", "lms.fintech", "pdf-signer.bksign"):
+        assert d.is_infra(f"{h}.hust.edu.vn"), h
+    for h in ("hust.edu.vn", "nxbbk.hust.edu.vn", "khcn.hust.edu.vn", "ds.soict.hust.edu.vn", "en.bme.hust.edu.vn"):
+        assert not d.is_infra(h), h
+    page = "<title>x</title>" + "<p>nội dung</p>" * 300
+    assert _probe(monkeypatch, "hosting.hust.edu.vn", page)["verdict"] == "infra"

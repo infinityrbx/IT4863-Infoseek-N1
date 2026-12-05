@@ -358,6 +358,19 @@ def reindex() -> dict:
         return meta
 
 
+def discover() -> dict:
+    """Find *.hust.edu.vn hosts with scripts/discover_subdomains.py, as a job with its own log.
+    Writes output/subdomains.json and output/subdomain_seeds.txt, which the next hust crawl starts from."""
+    with _lock:
+        if any(p.poll() is None for p in _procs.values()):
+            raise RuntimeError("another run is still going")
+        rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "discover"
+        (RUNS / rid).mkdir(parents=True)
+        meta = {"id": rid, "kind": "discover", "spider": None, "args": {}, "limits": {}, "created": now()}
+        _launch(meta, [sys.executable, "scripts/discover_subdomains.py"], CRAWLER)
+        return meta
+
+
 # --------------------------------------------------------------------------- topics
 def list_topics() -> list[dict]:
     out = []

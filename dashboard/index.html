@@ -139,6 +139,7 @@
       <button data-tab="overview">Overview</button>
       <button data-tab="pages">Pages</button>
       <button data-tab="analysis">Analysis</button>
+      <button data-tab="subdomains">Subdomains</button>
       <button data-tab="crawls">Crawls</button>
       <button data-tab="topics">Topics</button>
     </nav>
@@ -203,6 +204,26 @@
       <p class="muted" style="margin:8px 0 0">Which pages the crawl found that the CMS sitemap lists, and a Lincoln–Petersen estimate of the site's size (|crawl|·|sitemap| / |both|; rough, since the two samples are not independent).</p>
       <div id="covOut"></div>
     </div>
+  </section>
+
+  <!-- ======================================================= subdomains -->
+  <section id="subdomains">
+    <div class="bar-tools">
+      <select id="sdDs" class="ds" aria-label="Count pages in dataset" style="max-width:260px"></select>
+      <input type="search" id="sdQ" placeholder="Filter hosts or titles" style="flex:1;min-width:180px">
+      <select id="sdVerdict" aria-label="Verdict"><option value="">Any verdict</option></select>
+      <select id="sdSource" aria-label="Found by"><option value="">Found by any source</option></select>
+      <select id="sdCrawled" aria-label="Crawled"><option value="">Crawled or not</option><option value="yes">Has pages</option><option value="no">No pages yet</option></select>
+      <button class="btn primary" id="sdRun" title="Run scripts/discover_subdomains.py: certificate logs, links, DNS; one request per host">Find subdomains</button>
+    </div>
+    <div class="tiles" id="sdTiles"></div>
+    <div class="card" style="padding:6px 8px">
+      <table><thead><tr><th>Host</th><th>Verdict</th><th>Found by</th><th>Home page title</th><th class="num">HTTP</th><th class="num">Pages</th><th class="num">Text</th></tr></thead>
+        <tbody id="sdRows"></tbody></table>
+      <div class="pager"><span class="muted" id="sdInfo"></span></div>
+    </div>
+    <div class="msg" id="sdMsg"></div>
+    <p class="faint" style="font-size:12.5px">Discovery collects <span class="mono">*.hust.edu.vn</span> names from certificate transparency logs, links in crawled pages, earlier crawls and DNS lookups of common names, then fetches each host's home page once. Live hosts go to <span class="mono">output/subdomain_seeds.txt</span> (★ below), and every hust crawl starts from them; a paused crawl picks them up when resumed. Infra hosts (certificate authorities, hosting panels, APIs, test copies, LMS) are listed but never used as seeds.</p>
   </section>
 
   <!-- ======================================================= crawls -->
@@ -341,13 +362,16 @@ function statusBadge(s) { s = +s; const k = s >= 200 && s < 300 ? "good" : s >= 
 const STATE = {running: "run", pausing: "run", stopping: "run", finished: "good", paused: "warn", interrupted: "warn", stopped: "", killed: "bad", failed: "bad"};
 const stateBadge = s => `<span class="badge ${STATE[s] ?? ""}">${s === "running" ? '<span class="dot"></span>' : ""}${esc(s)}</span>`;
 
+const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+const jobName = x => x.kind === "reindex" ? "rebuild index" : x.kind === "discover" ? "find subdomains" : x.spider;
+
 /* ---------------- tabs + state ---------------- */
 let datasets = [], current = null, pg = {offset: 0}, logRun = null, logOffset = 0, runsCache = [];
 function show(tab) {
   document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === tab));
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
   if (location.hash.slice(1).split("&")[0] !== tab) history.replaceState(null, "", "#" + tab);
-  ({overview: loadOverview, pages: loadPages, analysis: loadAnalysis, crawls: loadRuns, topics: loadTopics})[tab]();
+  ({overview: loadOverview, pages: loadPages, analysis: loadAnalysis, subdomains: loadSubdomains, crawls: loadRuns, topics: loadTopics})[tab]();
 }
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.tab));
 document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) show(g.dataset.go); });
@@ -368,7 +392,7 @@ document.querySelectorAll("select.ds").forEach(s => s.onchange = () => {
   localStorage.setItem("crawlerDs", s.value);
   document.querySelectorAll("select.ds").forEach(o => o.value = s.value);
   pg.offset = 0; pg.facets = null;
-  s.id === "pgDs" ? loadPages() : loadAnalysis();
+  s.id === "pgDs" ? loadPages() : s.id === "sdDs" ? loadSubdomains() : loadAnalysis();
 });
 
 /* ---------------- overview ---------------- */
@@ -387,7 +411,7 @@ async function loadOverview() {
       <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td>
       <td><div class="acts" style="flex-wrap:nowrap"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button></div></td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
-  $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(x.kind === "reindex" ? "rebuild index" : x.spider)}<div class="faint mono">${esc(x.id)}</div></td>
+  $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(jobName(x))}<div class="faint mono">${esc(x.id)}</div></td>
       <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
     || `<tr><td colspan="4" class="empty">No jobs started from the dashboard yet.</td></tr>`;
 }
@@ -397,6 +421,51 @@ document.addEventListener("click", e => {
   const l = e.target.closest("tr[data-log]");
   if (l && !e.target.closest("button")) { show("crawls"); openLog(l.dataset.log); }
 });
+
+/* ---------------- subdomains ---------------- */
+const VERDICT = {live: "good", infra: "", login: "warn", redirect: "", error: "bad", unreachable: "bad", no_dns: "", excluded: "", "crawled only": "run"};
+let sd = null;
+["#sdVerdict", "#sdSource", "#sdCrawled"].forEach(s => $(s).onchange = renderSubdomains);
+$("#sdQ").oninput = renderSubdomains;
+async function loadSubdomains() {
+  if (!datasets.length) await loadDatasets();
+  try { sd = await api("subdomains", {ds: $("#sdDs").value}); } catch (err) { say($("#sdMsg"), err.message, "err"); return; }
+  const fill = (el, keys, all) => { const v = el.value; el.innerHTML = `<option value="">${all}</option>` + keys.map(k => `<option>${esc(k)}</option>`).join(""); el.value = keys.includes(v) ? v : ""; };
+  fill($("#sdVerdict"), Object.keys(sd.counts).sort(), "Any verdict");
+  fill($("#sdSource"), Object.keys(sd.sources).sort(), "Found by any source");
+  const c = sd.counts;
+  $("#sdTiles").innerHTML = tile(fmt(sd.rows.length), "hosts known") + tile(fmt(c.live || 0), "live content hosts") +
+    tile(fmt(sd.seeds), "crawl seeds ★") + tile(fmt(sd.hosts_crawled), "hosts with pages in this dataset") +
+    tile(fmt(sd.live_not_crawled), "live, no pages yet") +
+    tile(sd.generated_at ? when(sd.generated_at) : "never", "last discovery");
+  renderSubdomains();
+  $("#sdRun").disabled = !!(runsCache.find(x => ["running", "pausing", "stopping"].includes(x.state)));
+}
+function renderSubdomains() {
+  if (!sd) return;
+  const q = fold($("#sdQ").value), v = $("#sdVerdict").value, src = $("#sdSource").value, cr = $("#sdCrawled").value;
+  const rows = sd.rows.filter(r => (!v || r.verdict === v) && (!src || (r.sources || []).includes(src)) &&
+    (!cr || (cr === "yes") === r.pages > 0) && (!q || fold(r.host + " " + (r.title || "")).includes(q)));
+  $("#sdRows").innerHTML = rows.slice(0, 600).map(r => `<tr>
+      <td class="mono">${r.seed ? '<span title="crawl seed">★</span> ' : ""}<a href="${esc(r.final_url || "https://" + r.host + "/")}" target="_blank" rel="noopener noreferrer">${esc(r.host)}</a>
+        ${r.verdict === "redirect" && r.final_host ? `<div class="faint" style="font-size:12px">→ ${esc(r.final_host)}</div>` : ""}</td>
+      <td><span class="badge ${VERDICT[r.verdict] ?? ""}">${esc(r.verdict)}</span>${r.error ? `<div class="faint ellip" style="font-size:12px;max-width:220px" title="${esc(r.error)}">${esc(r.error)}</div>` : ""}</td>
+      <td class="faint" style="font-size:12.5px">${esc((r.sources || []).join(", "))}</td>
+      <td><div class="ellip" style="max-width:360px" title="${esc(r.title || "")}">${esc(r.title || "")}</div></td>
+      <td class="num">${r.status ?? "–"}</td>
+      <td class="num">${r.pages ? `<a href="#" data-sdhost="${esc(r.host)}">${fmt(r.pages)}</a>` : '<span class="faint">0</span>'}</td>
+      <td class="num">${r.chars ? fmt(Math.round(r.chars / 1000)) + "k" : "–"}</td></tr>`).join("")
+    || `<tr><td colspan="7" class="empty">${sd.rows.length ? "No host matches." : "No discovery yet. Press Find subdomains."}</td></tr>`;
+  $("#sdInfo").textContent = `${fmt(rows.length)} of ${fmt(sd.rows.length)} hosts` + (rows.length > 600 ? " (first 600 shown)" : "");
+}
+$("#sdRows").onclick = e => {
+  const a = e.target.closest("[data-sdhost]"); if (!a) return;
+  e.preventDefault(); pg = {offset: 0, preset: {"#pgHost": a.dataset.sdhost}}; $("#pgDs").value = $("#sdDs").value; show("pages");
+};
+$("#sdRun").onclick = async () => {
+  try { const r = await post("discover"); say($("#sdMsg"), "Finding subdomains: this takes a few minutes. Its log is in Crawls."); await loadRuns(); openLog(r.id); }
+  catch (err) { say($("#sdMsg"), err.message, "err"); }
+};
 
 /* ---------------- pages ---------------- */
 let pgTimer;
@@ -571,7 +640,7 @@ async function loadRuns() {
   $("#reindex").disabled = !!r.current;
   $("#cStart").disabled = !!r.current;
   $("#runRows").innerHTML = r.runs.map(x => `<tr class="click" data-log-row="${esc(x.id)}" ${x.id === logRun ? 'style="background:var(--brand-soft)"' : ""}>
-      <td><b>${esc(x.kind === "reindex" ? "rebuild index" : x.spider)}</b> ${x.promoted ? '<span class="badge good">index input</span>' : ""}
+      <td><b>${esc(jobName(x))}</b> ${x.promoted ? '<span class="badge good">index input</span>' : ""}
         <div class="faint mono">${esc(x.id)}</div>${x.note ? `<div class="muted" style="font-size:12.5px">${esc(x.note)}</div>` : ""}
         ${x.limits && (x.limits.pages || x.limits.minutes) ? `<div class="faint" style="font-size:12px">limit ${[x.limits.pages && x.limits.pages + " pages", x.limits.minutes && x.limits.minutes + " min"].filter(Boolean).join(", ")}</div>` : ""}</td>
       <td>${stateBadge(x.state)}${x.finished_reason && x.finished_reason !== x.state ? `<div class="faint" style="font-size:12px">${esc(x.finished_reason)}</div>` : ""}</td>
@@ -603,7 +672,7 @@ function renderRunTiles() {
   const x = runsCache.find(r => r.id === logRun); if (!x) return;
   const p = x.progress;
   $("#logTitle").innerHTML = `Log · <span class="mono">${esc(x.id)}</span> ${stateBadge(x.state)}`;
-  $("#runTiles").innerHTML = x.kind === "reindex" ? "" : tile(fmt(p.saved), "items saved") + tile(fmt(p.crawled), "responses") +
+  $("#runTiles").innerHTML = x.kind !== "crawl" ? "" : tile(fmt(p.saved), "items saved") + tile(fmt(p.crawled), "responses") +
     tile(p.pages_per_min != null ? p.pages_per_min + "/min" : "–", "crawl rate") + tile(fmt(p.errors), "errors in log tail");
 }
 async function openLog(id) {
@@ -629,7 +698,7 @@ async function pollLog() {
 function setLive(r) {
   const cur = r.runs.find(x => x.id === r.current);
   $("#live").classList.toggle("on", !!cur);
-  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
+  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : cur.kind === "discover" ? "finding subdomains" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
 }
 setInterval(async () => {
   const tab = location.hash.slice(1) || "overview";
@@ -663,7 +732,7 @@ $("#tSave").onclick = async () => {
 $("#tCrawl").onclick = () => { pendingTopic = $("#tName").value.trim(); $("#cSpider").value = "topic"; show("crawls"); renderArgs(); };
 
 /* ---------------- start ---------------- */
-const TABS = ["overview", "pages", "analysis", "crawls", "topics"];
+const TABS = ["overview", "pages", "analysis", "subdomains", "crawls", "topics"];
 addEventListener("hashchange", () => { const t = location.hash.slice(1).split("&")[0]; if (TABS.includes(t) && !$("#" + t).classList.contains("on")) show(t); });
 show(TABS.includes(location.hash.slice(1).split("&")[0]) ? location.hash.slice(1).split("&")[0] : "overview");
 </script>
