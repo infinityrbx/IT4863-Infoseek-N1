@@ -33,9 +33,17 @@ DOWNLOAD_TIMEOUT = 30
 RETRY_TIMES = 2
 # 429 is handled by our own middleware (slows down, then retries), not by RetryMiddleware.
 RETRY_HTTP_CODES = [408, 500, 502, 503, 504, 522, 524]
-DOWNLOADER_MIDDLEWARES = {"ircrawler.middlewares.TooManyRequestsMiddleware": 560}
+DOWNLOADER_MIDDLEWARES = {
+    "ircrawler.middlewares.TooManyRequestsMiddleware": 560,
+    "ircrawler.guard.CrawlGuardMiddleware": 540,   # below the retries: sees final outcomes only
+}
 IR_429_MAX_RETRIES = 5
 IR_429_MAX_DELAY = 60.0
+# ircrawler/guard.py: skip URL patterns that keep giving nothing new (0 = off) ...
+IR_PATTERN_MIN_FETCHES = 25    # ... once they have this many fetches
+IR_PATTERN_MIN_YIELD = 0.05    # ... and at most this share of them gave a new page or link
+# ... and drop the queue of a host after this many failed requests in a row (0 = off).
+IR_HOST_MAX_FAILURES = 8
 
 # Don't download huge files (PDF/video that slipped through the URL filter).
 DOWNLOAD_MAXSIZE = 10 * 1024 * 1024

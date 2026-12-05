@@ -57,6 +57,18 @@ Before a real crawl, put your group name or contact in `USER_AGENT` in `ircrawle
 - on a 429, `ircrawler/middlewares.py` raises the delay (to the server's `Retry-After`, or doubles it) and retries the page up to 5 times
 - no cookies
 - crawl breadth-first
+- the `hust` spider crawls up to 16 hosts at the same time (`CONCURRENT_REQUESTS`), each still one request at a time with the delay above
+
+### Not wasting requests
+
+`ircrawler/guard.py` and `ircrawler/filters.py` keep the crawl from spending requests where nothing new comes back. In the 2026-11-23 crawl about a third of the ~35,000 fetches gave no page: week-by-week work calendars, `?skip=N` copies of one page, 404s from links written without `http://`, and so on.
+
+- **Trap URLs** are skipped before any request: NukeViet work calendars (`/workcalendar/`, reason `calendar`) and paths that contain a broken link such as `/www.example.com` or `name@hust.edu.vn` (reason `broken_link`).
+- **Low-yield URL patterns.** URLs are grouped by host, path shape (numbers and repeated segments masked) and query parameter names. A fetch is useful when it gives a new page or at least one new link. After 25 fetches of a pattern with at most 5% of them useful, the rest of that pattern is skipped (reason `low_yield_pattern`). The summary lists these patterns under `low_yield_patterns`. Tune with `-s IR_PATTERN_MIN_FETCHES=25 -s IR_PATTERN_MIN_YIELD=0.05`, or turn it off with `-s IR_PATTERN_MIN_FETCHES=0`.
+- **Hosts that are down or block us.** After 8 failed requests in a row to one host (timeout, connection error, 403, 5xx, or 429 after the retries), its queued requests are dropped (reason `host_down`, listed under `hosts_down`). Change with `-s IR_HOST_MAX_FAILURES=8`, or 0 to turn it off.
+- **Files without an extension.** When the server says a response is not HTML, the download stops after the headers.
+
+The summary's `fetches_by_host` shows, per host, how many responses were fetched, how many pages were saved and the mean download time, so you can see where the time went.
 
 Don't lower the delay on the university's servers. To test without hitting the network twice, add `-s HTTPCACHE_ENABLED=1`. Re-runs then come from the disk cache in `.scrapy/httpcache`.
 
@@ -169,13 +181,15 @@ A page is counted only if all of these are true:
 - **Real HTML page.** It returns status 2xx with an HTML content type.
 - **Not an error page.** Its title doesn't read like a soft 404 ("không tìm thấy", "404", ...).
 - **Not a login page.** It isn't just a login form.
-- **Not excluded by its URL.** Its URL doesn't look like any of these:
+- **Not excluded by its URL.** Its URL doesn't look like any of these (and its URL pattern hasn't been stopped as low-yield, see "Not wasting requests"):
   - a file: `.pdf`, `.docx`, images, `.zip`, ...
   - login: `/dang-nhap`, `/login`, `wp-login.php`, ...
   - search: `/tim-kiem`, `?q=`, `?s=`, ...
   - a feed: `/feed`, `/rss`
   - pagination: `/page/2`, `?page=2`
   - a URL trap: `?sort=`, `?print=`, Liferay `p_p_id`, ...
+  - a work calendar: `/workcalendar/...`
+  - a broken link: a path segment like `www.example.com` or `name@hust.edu.vn`
 - **Not already counted.** Its normalized URL, its `<link rel="canonical">` and its text haven't been counted yet.
 
 ### URL normalization
@@ -208,7 +222,7 @@ Two settings control the http/https and `www.` rules:
 - **`-s IR_FORCE_HTTPS=0`** for a site that only works over http.
 - **`-s IR_STRIP_WWW=0`** if `www.` is a different site.
 
-To skip more URL patterns, add them to the lists in `ircrawler/filters.py`. For example, set `EXTRA_SKIP_PATH_RE` for a calendar section that generates endless URLs.
+To skip more URL patterns, add them to the lists in `ircrawler/filters.py`. For example, set `EXTRA_SKIP_PATH_RE` for a section that generates endless URLs.
 
 The crawl also writes `output/site_count_skipped.json`, which lists every skipped URL by reason. Skim it to check that no skip rule throws away real content pages.
 
@@ -328,6 +342,7 @@ crawler/
 │   ├── topic.py             YAML topic config + keyword scorer
 │   ├── pipelines.py         off-topic filter, duplicate marking
 │   ├── middlewares.py       backs off on 429 Too Many Requests
+│   ├── guard.py             skips low-yield URL patterns and hosts that keep failing
 │   └── spiders/
 │       ├── hust.py          Nhiệm vụ 1: hust.edu.vn + subdomains, with page text
 │       ├── site_count.py    T2 crawl
