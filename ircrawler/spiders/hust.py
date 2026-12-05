@@ -35,9 +35,13 @@ class HustSpider(SiteCountSpider):
     name = "hust"
     custom_settings = {
         "FEEDS": {"output/hust_pages.jsonl": {"format": "jsonlines", "mode": "overwrite"}},
-        # Many subdomains are crawled in parallel (still 1 request at a time per host);
-        # keep the total low because several of them share servers.
-        "CONCURRENT_REQUESTS": 4,
+        # Up to 16 subdomains are crawled at the same time, still 1 request at a time per host
+        # with DOWNLOAD_DELAY/AutoThrottle between them, so each host sees the same load as before.
+        # With 4, only 4 of the ~80 hosts were being crawled at any moment and the run took
+        # 4x as long (each host gives ~10 pages/min because of the delay plus ~3 s latency).
+        # AutoThrottle slows a host down when its server answers slowly, which also covers
+        # subdomains that share a server. Lower with -s CONCURRENT_REQUESTS=4 if a host complains.
+        "CONCURRENT_REQUESTS": 16,
         "HTTPCACHE_ENABLED": True,
         "HTTPCACHE_GZIP": True,
         "HTTPCACHE_DIR": "httpcache-hust",

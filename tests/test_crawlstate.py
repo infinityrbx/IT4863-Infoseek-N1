@@ -62,7 +62,9 @@ def _spider(tmp_path, **kw):
             pass
     sp.crawler = type("C", (), {"stats": Stats()})()
     sp.settings = type("S", (), {"getbool": lambda *a, **k: False, "get": lambda *a, **k: None,
-                                 "getdict": lambda *a, **k: {}, "getlist": lambda *a, **k: []})()
+                                 "getdict": lambda *a, **k: {}, "getlist": lambda *a, **k: [],
+                                 "getint": lambda self, name, default=0: default,
+                                 "getfloat": lambda self, name, default=0.0: default})()
     return sp
 
 

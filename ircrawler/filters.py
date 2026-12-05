@@ -39,7 +39,7 @@ PAGINATION_RE = re.compile(r"/((page|trang)/\d+|(page|trang)-\d+)/?$", re.I)  # 
 PAGINATION_PARAMS = {
     # note: WordPress uses ?p=123 for a post id, so "p" is NOT treated as pagination
     "page", "paged", "pg", "start", "offset", "limitstart", "trang", "pageindex",
-    "cur", "cpage", "_page",
+    "cur", "cpage", "_page", "skip",   # dtlt.hust.edu.vn: /notification?skip=N (2,000+ copies of one page)
 }
 # Liferay/portlet & calendar traps that generate infinite URL variants.
 TRAP_PARAMS = {"p_p_id", "p_p_lifecycle", "p_p_state", "p_p_mode", "redirect", "returnurl",
@@ -48,6 +48,13 @@ TRAP_PARAMS = {"p_p_id", "p_p_lifecycle", "p_p_state", "p_p_mode", "redirect", "
                "download"}  # NukeViet attachment links: ?download=1&id=0
 FEED_RE = re.compile(r"/(feed|rss|atom|wp-json|xmlrpc\.php|trackback|embed)(/|$)", re.I)
 TAG_ARCHIVE_RE = re.compile(r"/(tag|tags|author|category-feed|attachment)/", re.I)
+# NukeViet's work calendar has a page per week, linked forever forwards and backwards (2019..2034
+# seen on icpt/iet/svbk/fpt/fed), plus an .ics export per week: ~5,400 of ~35,000 fetches in the
+# 2026-11-23 crawl, for ~600 characters of timetable each.
+CALENDAR_RE = re.compile(r"/(workcalendar|lich-cong-tac)(/|$)", re.I)
+# A path segment that is really a link written without "http://": soict.../consortium/www.tigren.com,
+# .../%22https:/hust.edu.vn/..., .../hue.nguyenthi1@hust.edu.vn. These always end in 404.
+BROKEN_SEGMENT_RE = re.compile(r"^(www\.|%22|https?:)|@", re.I)
 
 ERROR_TITLE_RE = re.compile(
     r"(\b(403|404|410|500|502|503)\b|not found|không tìm thấy|không tồn tại|"
@@ -91,6 +98,10 @@ def skip_reason_for_url(url: str, *, skip_tag_archives: bool = False) -> str | N
         return "feed"
     if PAGINATION_RE.search(path):
         return "pagination"
+    if CALENDAR_RE.search(path):
+        return "calendar"
+    if any(BROKEN_SEGMENT_RE.search(seg) for seg in path.split("/") if seg):
+        return "broken_link"
     if skip_tag_archives and TAG_ARCHIVE_RE.search(path):
         return "tag_archive"
     if EXTRA_SKIP_PATH_RE is not None and EXTRA_SKIP_PATH_RE.search(path):
