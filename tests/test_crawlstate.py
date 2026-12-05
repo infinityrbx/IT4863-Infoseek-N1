@@ -84,7 +84,8 @@ def test_spider_skips_known_pages_and_starts_from_frontier(tmp_path, monkeypatch
                         request=Request("https://hust.edu.vn/", meta={"depth": 0}))
     shallow = [o.url for o in sp.parse(home) if isinstance(o, Request)]
     assert "https://hust.edu.vn/known" in shallow                 # depth 1: re-fetched for new links
-    resp2 = HtmlResponse("https://hust.edu.vn/fresh", body=body, encoding="utf-8",
+    resp2 = HtmlResponse("https://hust.edu.vn/fresh", body=body.replace(b"<title>T", b"<title>Fresh").replace(
+        "nội dung".encode(), "bài mới".encode()), encoding="utf-8",
                          request=Request("https://hust.edu.vn/fresh", meta={"depth": 2}))
     item = next(o for o in sp.parse(resp2) if isinstance(o, dict))
     assert "https://hust.edu.vn/known" in item["links"]           # outlinks saved for the next export
