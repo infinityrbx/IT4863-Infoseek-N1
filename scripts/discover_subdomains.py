@@ -20,7 +20,8 @@ Output:
   output/subdomains.json        every candidate: sources, status, final URL, title, verdict
   output/subdomain_seeds.txt    live content hosts, one per line; the hust spider starts from these
 
-Verdicts: live, login (portal/login page), redirect (goes to another host), error (HTTP 4xx/5xx),
+Verdicts: live, infra (answers, but a CA, hosting panel, API, test copy, office or LMS app),
+login (portal/login page), redirect (goes to another host), error (HTTP 4xx/5xx),
 unreachable (DNS ok, no HTTP answer), no_dns, excluded (filters.EXCLUDED_HOSTS, not probed).
 Standard library only.
 """
@@ -53,6 +54,12 @@ DOMAIN = "hust.edu.vn"
 HOST_RE = re.compile(r"\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+hust\.edu\.vn)\b", re.I)
 VALID_HOST = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*hust\.edu\.vn$")
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+# Hosts that answer but are infrastructure, not pages to index: certificate authorities, hosting
+# panels, APIs, test/dev copies, file stores, office apps. Shown as "infra", never used as seeds.
+INFRA_RE = re.compile(r"^(?:crl|ocsp|ca|pki|[a-z-]*-ca|intermediate-ca|root-ca|hosting[a-z0-9-]*|cpanel|webmail|"
+                      r"mail|smtp|vpn|proxy|dns|ns\d*|api|[a-z0-9-]*-api|[a-z0-9-]*api|baotri|test|testing|dev|"
+                      r"[a-z0-9-]*-dev|staging|demo|drive|storage|files?|file-server|backup|doffice|bkoffice|"
+                      r"office|bksign|sso|totp|credentials-manager|pdf-[a-z-]+|signature-[a-z-]+|lms(?:-[a-z0-9]+)?)$")
 LOGIN_RE = re.compile(r'type=["\']?password|đăng nhập|dang-nhap|/login|sign in', re.I)
 
 # Common subdomain names on Vietnamese university sites, for the DNS guess source.
@@ -75,6 +82,12 @@ def clean(host: str) -> str | None:
     h = h[2:] if h.startswith("*.") else h
     h = h[4:] if h.startswith("www.") else h
     return h if VALID_HOST.match(h) else None
+
+
+def is_infra(host: str) -> bool:
+    """True if any label left of hust.edu.vn names infrastructure (crl-root-ca, lms.fintech, ...)."""
+    labels = host[: -len(DOMAIN)].rstrip(".").split(".") if host != DOMAIN else []
+    return any(INFRA_RE.match(lb) for lb in labels)
 
 
 def is_excluded(host: str) -> bool:
@@ -134,13 +147,14 @@ def from_text_files(paths) -> set[str]:
 
 def from_links() -> set[str]:
     files = [ROOT / "search-engine" / "data" / "links.jsonl.gz",
-             *[Path(p) for p in glob.glob(str(ROOT / "output" / "*.jsonl"))]]
+             *[Path(p) for p in glob.glob(str(ROOT / "output" / "*.jsonl"))],
+             *[Path(p) for p in glob.glob(str(ROOT / "output" / "runs" / "*" / "pages.jsonl"))]]
     return from_text_files([f for f in files if f.exists()])
 
 
 def from_crawl() -> set[str]:
     hosts = set()
-    for p in glob.glob(str(ROOT / "output" / "*_summary.json")):
+    for p in glob.glob(str(ROOT / "output" / "*_summary.json")) + glob.glob(str(ROOT / "output" / "runs" / "*" / "*_summary.json")):
         try:
             s = json.load(open(p, encoding="utf-8"))
         except (OSError, ValueError):
@@ -195,7 +209,9 @@ def probe(host: str, timeout: int) -> dict:
         final_host = clean(urllib.parse.urlsplit(final).hostname or "") or (urllib.parse.urlsplit(final).hostname or "")
         rec.update(url=url, status=status, final_url=final, final_host=final_host, title=title,
                    content_type=ctype.split(";")[0], bytes=len(body))
-        if final_host != host:
+        if is_infra(host):
+            rec["verdict"] = "infra"
+        elif final_host != host:
             rec["verdict"] = "redirect"
         elif status >= 400:
             rec["verdict"] = "error"

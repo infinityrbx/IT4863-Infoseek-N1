@@ -44,6 +44,7 @@ GET = {
     # not "/api/log": ad and privacy blockers (EasyPrivacy) drop requests to URLs like that
     "/api/joboutput": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
     "/api/spiders": lambda p: spiders_info(),
+    "/api/subdomains": lambda p: data.subdomains(p.get("ds", "")),
     "/api/topics": lambda p: runs.list_topics(),
     "/api/topic": lambda p: {"name": p["name"], "text": runs.read_topic(p["name"])},
 }
@@ -57,6 +58,7 @@ POST = {
     "/api/delete": lambda j: runs.delete(j["id"]) or {"ok": True},
     "/api/promote": lambda j: runs.promote(j["id"]),
     "/api/reindex": lambda j: runs.reindex(),
+    "/api/discover": lambda j: runs.discover(),
     "/api/topic/check": lambda j: runs.check_topic(j.get("text", "")),
     "/api/topic/save": lambda j: runs.save_topic(j.get("name", ""), j.get("text", "")),
 }

@@ -170,3 +170,30 @@ def test_http_page_api_and_post_guards(http):
     code, body = _req(http + "/api/topic/check", {"text": "name: x\n"}, {"X-Token": server.TOKEN})
     assert code == 200 and json.loads(body)["ok"] is False
     assert _req(http + "/api/start", {"spider": "hust", "args": {"start": "file:///etc"}}, {"X-Token": server.TOKEN})[0] == 400
+
+
+def test_subdomains_view_joins_discovery_and_pages(crawler):
+    assert data.subdomains("")["rows"] == []   # no discovery yet
+    out = crawler / "output"
+    (out / "subdomains.json").write_text(json.dumps({"generated_at": "2026-12-05T11:00:00+00:00", "hosts": [
+        {"host": "ts.hust.edu.vn", "verdict": "live", "sources": ["seeds", "ct"], "status": 200},
+        {"host": "nxbbk.hust.edu.vn", "verdict": "live", "sources": ["ct"], "status": 200},
+        {"host": "crl-root-ca.hust.edu.vn", "verdict": "infra", "sources": ["ct"]}]}))
+    (out / "subdomain_seeds.txt").write_text("# seeds\nts.hust.edu.vn\nnxbbk.hust.edu.vn\n")
+    s = data.subdomains("output/hust_pages.jsonl.gz")
+    by = {r["host"]: r for r in s["rows"]}
+    assert by["ts.hust.edu.vn"]["pages"] == 2 and by["ts.hust.edu.vn"]["seed"]
+    assert by["nxbbk.hust.edu.vn"]["pages"] == 0
+    assert by["soict.hust.edu.vn"]["verdict"] == "crawled only"   # crawled but never discovered
+    assert s["rows"][0]["host"] == "ts.hust.edu.vn"               # most pages first
+    assert (s["seeds"], s["hosts_crawled"], s["live_not_crawled"]) == (2, 2, 1)
+    assert s["counts"] == {"live": 2, "infra": 1, "crawled only": 1} and s["sources"]["ct"] == 3
+
+
+def test_discover_job_refused_while_another_runs(crawler, monkeypatch):
+    class Busy:
+        def poll(self):
+            return None
+    monkeypatch.setitem(runs._procs, "x", Busy())
+    with pytest.raises(RuntimeError):
+        runs.discover()
