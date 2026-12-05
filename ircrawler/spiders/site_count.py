@@ -21,11 +21,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import scrapy
+from scrapy import signals
+from scrapy.exceptions import StopDownload
 
 from ..crawlstate import in_shard, load_state, parse_shard
 from ..extract import (extract_headings, extract_links, extract_main_text, extract_meta,
                        extract_publish_time, fallback_text, now_iso)
 from ..filters import EXCLUDED_HOSTS, skip_reason_for_response, skip_reason_for_url
+from ..guard import PatternYield
 from ..urlnorm import configure as configure_urlnorm, host_of, in_domain, normalize_url, page_key
 
 # Reasons for which we fetch the page (to discover links) but do not count it.
@@ -82,7 +85,24 @@ class SiteCountSpider(scrapy.Spider):
         # Cap per subdomain (0 = no cap) so one huge or trap-like subdomain can't eat the crawl.
         # The main domain(s) themselves are never capped.
         self.max_pages_per_host = int(max_pages_per_host)
+        self.hosts_down: dict[str, int] = {}   # filled by guard.CrawlGuardMiddleware
         self._bind_state({})
+
+    @classmethod
+    def from_crawler(cls, crawler, *args, **kwargs):
+        spider = super().from_crawler(crawler, *args, **kwargs)
+        crawler.signals.connect(spider._headers_received, signal=signals.headers_received)
+        return spider
+
+    def _headers_received(self, headers, body_length, request, spider=None):
+        """A PDF/ICS/ZIP behind an extension-less URL: stop after the headers instead of
+        downloading up to DOWNLOAD_MAXSIZE. The page is then skipped as non_html_type."""
+        if request.callback != self.parse:
+            return
+        ctype = (headers.get(b"Content-Type") or b"").decode("latin-1").lower()
+        if ctype and "html" not in ctype:
+            self.crawler.stats.inc_value("ir/non_html_aborted")
+            raise StopDownload(fail=False)
 
     def _bind_state(self, state: dict) -> None:
         """Keep all counters inside one dict. With -s JOBDIR=..., Scrapy saves `self.state`
@@ -90,8 +110,10 @@ class SiteCountSpider(scrapy.Spider):
         state.setdefault("content_hashes", set())     # exact-duplicate bodies under different URLs
         state.setdefault("counted", set())            # normalized URL / canonical keys
         state.setdefault("skipped", defaultdict(set))
-        for k in ("by_host", "by_depth", "statuses", "external_hosts"):
+        for k in ("by_host", "by_depth", "statuses", "external_hosts", "fetched_by_host", "latency_by_host"):
             state.setdefault(k, Counter())
+        state.setdefault("links_seen", set())         # page keys of every link already scheduled
+        state.setdefault("pattern_yield", {})         # guard.PatternYield counters
         self.content_hashes = state["content_hashes"]
         self.counted = state["counted"]
         self.skipped = state["skipped"]
@@ -99,6 +121,10 @@ class SiteCountSpider(scrapy.Spider):
         self.by_depth = state["by_depth"]
         self.statuses = state["statuses"]
         self.external_hosts = state["external_hosts"]
+        self.fetched_by_host = state["fetched_by_host"]
+        self.latency_by_host = state["latency_by_host"]
+        self.links_seen = state["links_seen"]
+        self.pattern_yield = PatternYield(state["pattern_yield"])
 
     async def start(self):  # Scrapy >= 2.13
         for req in self.start_requests():
@@ -112,6 +138,8 @@ class SiteCountSpider(scrapy.Spider):
                 self._rebuild_from_output()
             if self.counted:
                 self.logger.info("Resuming: %d content pages already counted", sum(self.by_host.values()))
+        self.pattern_yield.configure(self.settings.getint("IR_PATTERN_MIN_FETCHES", 25),
+                                     self.settings.getfloat("IR_PATTERN_MIN_YIELD", 0.05))
         self.seed_urls = [normalize_url(u) for u in self.seed_urls]
         if self.state_path:
             self.known, self.frontier, state_seeds = load_state(self.state_path)
@@ -126,6 +154,7 @@ class SiteCountSpider(scrapy.Spider):
         if self.shard:
             self.logger.info("Shard %d/%d: %d of %d seeds, %d frontier links", self.shard[0] + 1, self.shard[1],
                              len(seeds), len(self.seed_urls), len(frontier))
+        self.links_seen.update(page_key(u) for u in seeds + frontier)
         for url in seeds:
             yield scrapy.Request(url, callback=self.parse, meta={"depth": 0})
         for url in frontier:
@@ -191,6 +220,21 @@ class SiteCountSpider(scrapy.Spider):
         self.crawler.stats.inc_value(f"ir/skipped/{reason}")
 
     def parse(self, response):
+        """Wraps _parse to measure each fetch: per-host counts and latency, and whether it was
+        useful (a new content page, or at least one link never scheduled before)."""
+        host = host_of(response.url)
+        self.fetched_by_host[host] += 1
+        self.latency_by_host[host] += response.meta.get("download_latency") or 0.0
+        useful = False
+        for out in self._parse(response):
+            if isinstance(out, dict) or (isinstance(out, scrapy.Request) and out.meta.get("ir_new_link")):
+                useful = True
+            yield out
+        if response.meta.get("depth", 0) > 0:
+            first_url = (response.meta.get("redirect_urls") or [response.request.url])[0]
+            self.pattern_yield.record(first_url, useful)
+
+    def _parse(self, response):
         self.statuses[response.status] += 1
         url = normalize_url(response.url)
         depth = response.meta.get("depth", 0)
@@ -282,8 +326,17 @@ class SiteCountSpider(scrapy.Spider):
             if r and not (r in FOLLOW_ONLY and self.follow_listing):
                 self._skip(r, target)
                 continue
-            # Requests to the same normalized URL are deduplicated by Scrapy's dupefilter.
-            yield response.follow(target, callback=self.parse, meta={"depth": depth + 1})
+            tkey = page_key(target)
+            if tkey in self.links_seen:   # already scheduled (Scrapy's dupefilter would drop it too)
+                continue
+            if host_of(target) in self.hosts_down:
+                self._skip("host_down", target)
+                continue
+            if self.pattern_yield.is_stopped(target):
+                self._skip("low_yield_pattern", target)
+                continue
+            self.links_seen.add(tkey)
+            yield response.follow(target, callback=self.parse, meta={"depth": depth + 1, "ir_new_link": True})
 
     def closed(self, reason):
         summary = {
@@ -299,6 +352,12 @@ class SiteCountSpider(scrapy.Spider):
                                               sorted(self.skipped.items(), key=lambda kv: -len(kv[1]))},
             "http_status_counts": dict(self.statuses),
             "top_external_hosts": dict(self.external_hosts.most_common(20)),
+            # Where the requests went: fetched responses, saved pages and mean download time per host.
+            "fetches_by_host": {h: {"fetched": n, "saved": self.by_host.get(h, 0),
+                                    "avg_latency_s": round(self.latency_by_host[h] / n, 2)}
+                                for h, n in self.fetched_by_host.most_common()},
+            "low_yield_patterns": self.pattern_yield.report(),
+            "hosts_down": dict(self.hosts_down),
             "finished_at": now_iso(),
         }
         Path(self.summary_path).parent.mkdir(parents=True, exist_ok=True)
