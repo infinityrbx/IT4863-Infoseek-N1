@@ -11,7 +11,6 @@ Sources (each host records which ones found it):
   crawl     hosts already in output/*_summary.json
   lists     hostnames in any text files given with --lists
   dns       common names (www, tuyensinh, lib, ...) that resolve in DNS
-  seeds     the old SUBDOMAIN_SEEDS list in ircrawler/spiders/hust.py
 
 Then every host is probed once: DNS lookup, then GET https://host/ (http:// if that fails),
 following redirects. One request per host, 8 hosts at a time.
@@ -166,11 +165,6 @@ def from_crawl() -> set[str]:
     return hosts
 
 
-def from_seeds() -> set[str]:
-    from ircrawler.spiders.hust import SUBDOMAIN_SEEDS
-    return {h for s in SUBDOMAIN_SEEDS if (h := clean(f"{s}.{DOMAIN}"))}
-
-
 def resolves(host: str) -> bool:
     try:
         socket.getaddrinfo(host, 443)
@@ -244,7 +238,6 @@ def main():
         print(f"  {source:<6} {len(hosts):4d} hosts", flush=True)
 
     print("1. collecting candidates")
-    add("seeds", from_seeds())
     add("crawl", from_crawl())
     add("links", from_links())
     if a.lists:
@@ -253,7 +246,7 @@ def main():
         add("ct", from_ct())
     if not a.no_dns_guess:
         add("dns", from_dns_guess(a.workers))
-    found.setdefault(DOMAIN, set()).add("seeds")
+    found.setdefault(DOMAIN, set()).add("root")
     print(f"   {len(found)} unique hosts")
 
     print(f"2. probing each host ({a.workers} at a time, one request each)", flush=True)
