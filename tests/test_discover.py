@@ -7,7 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import discover_subdomains as d  # noqa: E402
-from ircrawler.spiders.hust import SUBDOMAIN_SEEDS, default_start_urls, read_seeds_file  # noqa: E402
+from ircrawler.spiders import hust
+from ircrawler.spiders.hust import default_start_urls, read_seeds_file  # noqa: E402
 
 
 def test_clean_hostnames():
@@ -74,8 +75,11 @@ def test_spider_merges_seeds_file(tmp_path):
     urls = default_start_urls(f)
     assert urls[0] == "https://hust.edu.vn/"
     assert "https://sami.hust.edu.vn/" in urls and "https://nxbbk.hust.edu.vn/" in urls
-    assert len(urls) == len(set(urls)) == 1 + len(set(SUBDOMAIN_SEEDS)) + 2
-    assert default_start_urls(tmp_path / "missing.txt") == default_start_urls("")
+    assert urls == ["https://hust.edu.vn/", "https://sami.hust.edu.vn/", "https://nxbbk.hust.edu.vn/",
+                    "https://soict.hust.edu.vn/"]
+    # no hand-written host list any more: without discovery output, only the root domain
+    assert not hasattr(hust, "SUBDOMAIN_SEEDS")
+    assert default_start_urls(tmp_path / "missing.txt") == default_start_urls("") == ["https://hust.edu.vn/"]
 
 
 def test_infra_hosts_are_never_seeds(monkeypatch):
