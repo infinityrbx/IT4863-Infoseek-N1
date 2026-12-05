@@ -401,6 +401,62 @@ def index_input() -> dict | None:
         return None
 
 
+# --------------------------------------------------------------------------- shared crawl state
+_state_lock = threading.Lock()
+
+
+def crawl_state(max_age: int = 300) -> Path:
+    """output/crawl_state.txt.gz for laptops (see ircrawler/crawlstate.py), rebuilt when older than max_age s."""
+    sys.path.insert(0, str(CRAWLER / "scripts"))
+    import export_crawl_state
+    dest = OUTPUT / "crawl_state.txt.gz"
+    with _state_lock:
+        if not dest.exists() or time.time() - dest.stat().st_mtime > max_age:
+            export_crawl_state.export(OUTPUT, dest, SEARCH_ENGINE / "data" / "links.jsonl.gz")
+    return dest
+
+
+IMPORT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+MAX_IMPORT = 2 * 1024 ** 3
+
+
+def save_import(name: str, stream, length: int) -> dict:
+    """Store an uploaded pages file as output/imports/<name>_pages.jsonl[.gz] (gzip detected by its bytes)."""
+    name = (name or "").strip().lower().removesuffix(".gz").removesuffix(".jsonl").removesuffix("_pages")
+    if not IMPORT_NAME.match(name):
+        raise ValueError("name: lowercase letters, digits, - and _ (e.g. ruven_ts)")
+    if not 0 < length <= MAX_IMPORT:
+        raise ValueError("empty file or larger than 2 GB")
+    d = OUTPUT / "imports"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f".upload-{name}"
+    left = length
+    with open(tmp, "wb") as f:
+        while left:
+            chunk = stream.read(min(1 << 20, left))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    if left:
+        tmp.unlink(missing_ok=True)
+        raise ValueError("upload cut off")
+    with open(tmp, "rb") as f:
+        gz = f.read(2) == b"\x1f\x8b"
+    dest = d / f"{name}_pages.jsonl{'.gz' if gz else ''}"
+    import gzip
+    try:
+        with (gzip.open(tmp, "rt", encoding="utf-8") if gz else open(tmp, encoding="utf-8")) as f:
+            first = json.loads(f.readline())
+        if not isinstance(first, dict) or not str(first.get("url", "")).startswith("http"):
+            raise ValueError
+    except (ValueError, OSError, UnicodeDecodeError):
+        tmp.unlink(missing_ok=True)
+        raise ValueError("not a pages file: the first line must be a JSON record with a url") from None
+    tmp.replace(dest)
+    return {"saved": str(dest.relative_to(CRAWLER)), "bytes": length}
+
+
 def reindex() -> dict:
     """Rebuild the Elasticsearch index with search-engine/build_index.py, as a job with its own log."""
     py = SEARCH_ENGINE / ".venv-docker" / "bin" / "python"

@@ -97,6 +97,26 @@ The command is the same as `site_count` with these defaults:
 - **Pages are cached** (gzipped, in `.scrapy/httpcache-hust`), so they can be re-extracted later without downloading again.
 - **Speed:** each host still gets 1 request every 2 s, and 4 hosts are crawled in parallel.
 
+### Crawling together: several laptops, no page fetched twice
+
+Everyone runs the same crawler; the server says what is already done.
+
+1. Download the crawl state: dashboard → Overview → **Download crawl state**
+   (or `python scripts/export_crawl_state.py` on the server). It lists every page already crawled
+   (`known`), links on those pages nobody has followed yet (`frontier`) and the discovered hosts (`seed`).
+2. Crawl only what is new, each person taking a share of the hosts:
+
+   ```bash
+   python -m scrapy crawl hust -a state=crawl_state.txt.gz -a shard=1/3 \
+       -s JOBDIR=crawls/mine -O output/mine_pages.jsonl      # person 2 uses shard=2/3, person 3 shard=3/3
+   ```
+
+   A known page is never requested; a known start page is fetched for its links but not saved
+   again. Hosts are split by a hash of the host name, so the shares never overlap. Each saved page
+   now also records its in-scope `links`, so the next crawl state has a better frontier.
+3. Upload `output/mine_pages.jsonl` in Overview (**Upload**; or copy it to the server's
+   `output/imports/<name>_pages.jsonl`), then merge as below.
+
 ### Hosts that block the server: crawl them elsewhere and merge
 
 Some hosts refuse the server's IP (ts.hust.edu.vn drops connections from infinity-server, which is

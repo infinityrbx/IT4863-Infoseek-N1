@@ -153,7 +153,7 @@
   <!-- ======================================================= overview -->
   <section id="overview">
     <div class="tiles" id="ovTiles"></div>
-    <div class="grid g2">
+    <div class="grid g2" style="grid-template-columns:repeat(auto-fit,minmax(min(560px,100%),1fr))">
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3 style="margin:0">Crawl outputs</h3>
           <button class="btn" id="mergeBtn" disabled title="Combine the ticked datasets into output/merged_pages.jsonl, one record per page">Merge selected</button></div>
@@ -167,6 +167,18 @@
         <table><thead><tr><th>Job</th><th>State</th><th class="num">Saved</th><th>Started</th></tr></thead>
           <tbody id="ovRuns"></tbody></table>
         <div class="row" style="margin-top:14px"><button class="btn primary" data-go="crawls">New crawl</button></div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>Crawl from your laptop</h3>
+        <p class="muted" style="margin:0 0 10px">Everyone can crawl at the same time without fetching a page twice. The crawl state lists every page already crawled here, the links nobody has followed yet, and the hosts to crawl.</p>
+        <ol class="muted" style="margin:0 0 12px;padding-left:20px;line-height:1.7">
+          <li><a class="btn sm" href="api/crawl_state" download>Download crawl state</a> <span class="faint">(rebuilt every 5 min)</span></li>
+          <li>In the crawler folder: <span class="mono">python -m scrapy crawl hust -a state=crawl_state.txt.gz -a shard=1/3 -s JOBDIR=crawls/mine -O output/mine_pages.jsonl</span><br>
+            <span class="faint">shard 1/3, 2/3, 3/3 splits the hosts between three people; leave it out to crawl everything new.</span></li>
+          <li>Upload the pages: <input type="text" id="upName" placeholder="your name, e.g. ruven" style="width:150px"> <input type="file" id="upFile" accept=".jsonl,.gz"> <button class="btn sm primary" id="upGo">Upload</button></li>
+          <li>Tick the server crawl and your upload above, Merge selected, Use for index, then Rebuild search index.</li>
+        </ol>
+        <div class="msg" id="upMsg"></div>
       </div>
     </div>
   </section>
@@ -427,6 +439,18 @@ document.addEventListener("click", e => {
   const l = e.target.closest("tr[data-log]");
   if (l && !e.target.closest("button")) { show("crawls"); openLog(l.dataset.log); }
 });
+
+/* ---------------- upload ---------------- */
+$("#upGo").onclick = async () => {
+  const f = $("#upFile").files[0], name = $("#upName").value.trim();
+  if (!f || !name) { say($("#upMsg"), "Pick a pages file and type a name.", "err"); return; }
+  say($("#upMsg"), `Uploading ${bytes(f.size)}…`);
+  try {
+    const r = await fetch("api/import?name=" + encodeURIComponent(name), {method: "POST", headers: {"X-Token": TOKEN}, body: f});
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText);
+    say($("#upMsg"), `Saved as ${j.saved}. Tick it in Crawl outputs and merge.`); loadOverview();
+  } catch (err) { say($("#upMsg"), err.message, "err"); }
+};
 
 /* ---------------- merge ---------------- */
 $("#dsTable").addEventListener("change", () => { $("#mergeBtn").disabled = document.querySelectorAll(".dsPick:checked").length < 2; });

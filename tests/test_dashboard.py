@@ -223,3 +223,25 @@ def test_merge_and_promote_dataset(crawler, monkeypatch):
     runs.promote_dataset("output/hust_pages.jsonl.gz")
     assert runs.INDEX_INPUT.read_text().count("\n") == 3
     assert (crawler / "output" / "hust_pages.prev.jsonl").exists()
+
+
+def test_upload_import_and_crawl_state(crawler, monkeypatch):
+    import io
+    ok = (json.dumps({"url": "https://ts.hust.edu.vn/a", "text": "x"}) + "\n").encode()
+    r = runs.save_import("Ruven_TS", io.BytesIO(ok), len(ok))
+    assert r["saved"] == "output/imports/ruven_ts_pages.jsonl"
+    gz = gzip.compress(ok)
+    assert runs.save_import("mac.jsonl.gz", io.BytesIO(gz), len(gz))["saved"].endswith("mac_pages.jsonl.gz")
+    for name, body in (("../x", ok), ("ok", b"not json\n"), ("ok", b"")):
+        with pytest.raises(ValueError):
+            runs.save_import(name, io.BytesIO(body), len(body))
+    with pytest.raises(ValueError):
+        runs.save_import("cut", io.BytesIO(ok), len(ok) + 10)      # shorter than announced
+    assert not list((crawler / "output" / "imports").glob(".upload-*"))
+    monkeypatch.setattr(runs, "SEARCH_ENGINE", crawler / "nowhere")
+    (crawler / "scripts").mkdir()
+    import shutil
+    shutil.copy(ROOT / "scripts" / "export_crawl_state.py", crawler / "scripts")
+    p = runs.crawl_state()
+    text = gzip.open(p, "rt").read()
+    assert "known\thttps://ts.hust.edu.vn/a" in text and "known\thttps://ts.hust.edu.vn/b" in text

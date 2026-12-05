@@ -22,6 +22,7 @@ from pathlib import Path
 
 import scrapy
 
+from ..crawlstate import in_shard, load_state, parse_shard
 from ..extract import (extract_headings, extract_links, extract_main_text, extract_meta,
                        extract_publish_time, fallback_text, now_iso)
 from ..filters import EXCLUDED_HOSTS, skip_reason_for_response, skip_reason_for_url
@@ -55,8 +56,14 @@ class SiteCountSpider(scrapy.Spider):
     def __init__(self, start="https://hust.edu.vn/", domains="hust.edu.vn", include_subdomains="0",
                  max_depth="0", follow_listing="1", count_tag_archives="0", dedup_content="1",
                  save_content="0", exclude_hosts="", max_pages_per_host="0",
-                 summary="output/site_count_summary.json", *args, **kwargs):
+                 summary="output/site_count_summary.json", state="", shard="", *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Shared crawl state (ircrawler/crawlstate.py): pages others already crawled are never
+        # requested, and their unvisited links are extra start URLs. shard=i/n splits hosts.
+        self.state_path = state
+        self.shard = parse_shard(shard)
+        self.known: set[str] = set()
+        self.frontier: list[str] = []
         self.seed_urls = [u.strip() for u in start.split(",") if u.strip()]
         self.domains = [d.strip() for d in domains.split(",") if d.strip()]
         self.include_subdomains = _flag(include_subdomains)
@@ -102,8 +109,31 @@ class SiteCountSpider(scrapy.Spider):
             if self.counted:
                 self.logger.info("Resuming: %d content pages already counted", sum(self.by_host.values()))
         self.seed_urls = [normalize_url(u) for u in self.seed_urls]
-        for url in self.seed_urls:
+        if self.state_path:
+            self.known, self.frontier, state_seeds = load_state(self.state_path)
+            self.logger.info("Crawl state %s: %d pages already known, %d frontier links, %d hosts",
+                             self.state_path, len(self.known), len(self.frontier), len(state_seeds))
+            if self.include_subdomains:   # the server's discovered hosts, so a laptop needs no discovery run
+                self.seed_urls = list(dict.fromkeys(self.seed_urls + [normalize_url(f"https://{h}/") for h in state_seeds
+                                                                      if in_domain(f"https://{h}/", self.domains, include_subdomains=True)]))
+        # Seeds are fetched even when known (their links lead to new pages); they are just not saved again.
+        seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard)]
+        frontier = [u for u in self.frontier if self._follow_ok(u)]
+        if self.shard:
+            self.logger.info("Shard %d/%d: %d of %d seeds, %d frontier links", self.shard[0] + 1, self.shard[1],
+                             len(seeds), len(self.seed_urls), len(frontier))
+        for url in seeds:
             yield scrapy.Request(url, callback=self.parse, meta={"depth": 0})
+        for url in frontier:
+            yield scrapy.Request(url, callback=self.parse, meta={"depth": 1})
+
+    def _follow_ok(self, url: str) -> bool:
+        """Frontier filter: in scope, in my shard, not known, not excluded."""
+        if not in_domain(url, self.domains, include_subdomains=self.include_subdomains):
+            return False
+        if not in_shard(host_of(url), self.shard) or page_key(url) in self.known:
+            return False
+        return not (self._host_skip_reason(url) or skip_reason_for_url(url, skip_tag_archives=self.skip_tag_archives))
 
     def _rebuild_from_output(self) -> None:
         """Resume of a run whose saved state has no counters (started before this was added):
@@ -179,6 +209,7 @@ class SiteCountSpider(scrapy.Spider):
             self._skip(resp_reason, url)
             return
 
+        links = extract_links(response)
         count_it = reason is None
         if count_it:
             canonical = response.css('link[rel="canonical"]::attr(href)').get()
@@ -193,6 +224,9 @@ class SiteCountSpider(scrapy.Spider):
                 body_hash = hashlib.sha1(fallback_text(response).lower().encode("utf-8")).hexdigest()
             if key in self.counted or ukey in self.counted:
                 self._skip("duplicate_canonical_or_redirect", url)
+                count_it = False
+            elif key in self.known or ukey in self.known:
+                self._skip("already_known", url)   # crawled by someone else (crawl state)
                 count_it = False
             elif body_hash and body_hash in self.content_hashes:
                 self._skip("duplicate_content", url)
@@ -217,6 +251,9 @@ class SiteCountSpider(scrapy.Spider):
                 }
                 if self.save_content:
                     item.update(self._content_fields(response, url))
+                    # in-scope outlinks, so the server can tell later crawls where to go next
+                    item["links"] = [l["url"] for l in links if in_domain(
+                        l["url"], self.domains, include_subdomains=self.include_subdomains)][:300]
                 yield item
         elif reason in FOLLOW_ONLY:
             self._skip(reason, url)
@@ -225,10 +262,16 @@ class SiteCountSpider(scrapy.Spider):
 
         if self.max_depth and depth >= self.max_depth:
             return
-        for link in extract_links(response):
+        for link in links:
             target = link["url"]
             if not in_domain(target, self.domains, include_subdomains=self.include_subdomains):
                 self.external_hosts[host_of(target)] += 1
+                continue
+            if self.shard and not in_shard(host_of(target), self.shard):
+                self._skip("other_shard", target)
+                continue
+            if self.known and page_key(target) in self.known:
+                self._skip("already_known", target)
                 continue
             r = self._host_skip_reason(target) or skip_reason_for_url(
                 target, skip_tag_archives=self.skip_tag_archives)

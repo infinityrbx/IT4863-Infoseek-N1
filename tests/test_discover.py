@@ -50,7 +50,7 @@ class _Resp(io.BytesIO):
 def _probe(monkeypatch, host, body, final=None, ctype="text/html"):
     monkeypatch.setattr(d, "resolves", lambda h: True)
     monkeypatch.setattr(d.urllib.request, "urlopen",
-                        lambda req, timeout: _Resp(body, final or req.full_url, ctype))
+                        lambda req, timeout, **kw: _Resp(body, final or req.full_url, ctype))
     return d.probe(host, 5)
 
 
