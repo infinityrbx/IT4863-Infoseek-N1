@@ -41,7 +41,8 @@ GET = {
     "/api/page": lambda p: data.page(p["ds"], int(p["i"])),
     "/api/coverage": lambda p: data.coverage(p["ds"], p.get("sitemap", "output/sitemap_urls.jsonl")),
     "/api/runs": lambda p: {"runs": runs.list_runs(), "current": (runs.current() or {}).get("id")},
-    "/api/log": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
+    # not "/api/log": ad and privacy blockers (EasyPrivacy) drop requests to URLs like that
+    "/api/joboutput": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
     "/api/spiders": lambda p: spiders_info(),
     "/api/topics": lambda p: runs.list_topics(),
     "/api/topic": lambda p: {"name": p["name"], "text": runs.read_topic(p["name"])},
