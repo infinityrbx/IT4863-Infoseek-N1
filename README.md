@@ -97,6 +97,46 @@ The command is the same as `site_count` with these defaults:
 - **Pages are cached** (gzipped, in `.scrapy/httpcache-hust`), so they can be re-extracted later without downloading again.
 - **Speed:** each host still gets 1 request every 2 s, and 4 hosts are crawled in parallel.
 
+### Crawling together: several laptops, no page fetched twice
+
+Everyone runs the same crawler; the server says what is already done.
+
+1. Download the crawl state: dashboard → Overview → **Download crawl state**
+   (or `python scripts/export_crawl_state.py` on the server). It lists every page already crawled
+   (`known`), links on those pages nobody has followed yet (`frontier`) and the discovered hosts (`seed`).
+2. Crawl only what is new, each person taking a share of the hosts:
+
+   ```bash
+   python -m scrapy crawl hust -a state=crawl_state.txt.gz -a shard=1/3 \
+       -s JOBDIR=crawls/mine -O output/mine_pages.jsonl      # person 2 uses shard=2/3, person 3 shard=3/3
+   ```
+
+   A known page is never saved again. Known pages one link from a start page (home and category
+   pages) are still fetched so new articles are found through them (`-a known_refetch_depth=1`);
+   deeper known pages are not requested at all. Hosts are split by a hash of the host name, so the shares never overlap. Each saved page
+   now also records its in-scope `links`, so the next crawl state has a better frontier.
+3. Upload `output/mine_pages.jsonl` in Overview (**Upload**; or copy it to the server's
+   `output/imports/<name>_pages.jsonl`), then merge as below.
+
+### Hosts that block the server: crawl them elsewhere and merge
+
+Some hosts refuse the server's IP (ts.hust.edu.vn drops connections from infinity-server, which is
+in Laos, but answers from Vietnam). Crawl those from a laptop and merge the pages in:
+
+```bash
+# on the laptop, from the crawler folder: only the blocked hosts, no subdomain hopping
+python -m scrapy crawl hust -a start=https://ts.hust.edu.vn/ -a domains=ts.hust.edu.vn \
+    -a include_subdomains=0 -a seeds_file= -O output/mac_pages.jsonl -s JOBDIR=crawls/blocked
+# copy it to the server's output/imports/ (any name ending in _pages.jsonl or _pages.jsonl.gz)
+scp output/mac_pages.jsonl infinity-server:infoseek/crawler/output/imports/
+```
+
+Then in the dashboard's Overview, tick the server crawl and `imports/mac_pages.jsonl`, press
+**Merge selected** (or run `python scripts/merge_pages.py output/merged_pages.jsonl IN1 IN2 ...`),
+press **Use for index** on `merged_pages.jsonl`, and **Rebuild search index** in Crawls.
+The merge keeps one record per page (same `page_key`): an HTTP 200 over anything else, then the
+copy with more text, then the newest fetch.
+
 `output/hust_summary.json` has the page count per subdomain (`content_pages_by_host`), which is what the report needs.
 
 ## T2: How many content pages does hust.edu.vn have?

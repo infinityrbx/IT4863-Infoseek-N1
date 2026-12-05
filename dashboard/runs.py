@@ -337,7 +337,124 @@ def promote(rid: str) -> dict:
                 write(m)
         meta["promoted"] = now()
         write(meta)
+        (OUTPUT / "index_input.json").write_text(json.dumps({"source": f"run {rid}", "at": meta["promoted"]}), encoding="utf-8")
         return meta
+
+
+def merge(datasets: list) -> dict:
+    """Merge page datasets into output/merged_pages.jsonl with scripts/merge_pages.py, as a job.
+    One record per page (best copy wins); the result can then be made the index input."""
+    from data import resolve
+    if not isinstance(datasets, list) or len(datasets) < 2:
+        raise ValueError("pick at least two datasets to merge")
+    paths = [resolve(str(d)) for d in datasets]            # refuses anything outside output/
+    if len(set(paths)) != len(paths):
+        raise ValueError("a dataset is listed twice")
+    out = OUTPUT / "merged_pages.jsonl"
+    if out.resolve() in {p.resolve() for p in paths}:
+        raise ValueError("merged_pages.jsonl is the output; merge it under another name first")
+    with _lock:
+        if any(p.poll() is None for p in _procs.values()):
+            raise RuntimeError("another run is still going")
+        rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "merge"
+        (RUNS / rid).mkdir(parents=True)
+        rel = [str(p.relative_to(CRAWLER)) for p in paths]
+        meta = {"id": rid, "kind": "merge", "spider": None, "args": {"inputs": rel}, "limits": {}, "created": now(),
+                "output": str(out.relative_to(CRAWLER))}
+        _launch(meta, [sys.executable, "scripts/merge_pages.py", str(out.relative_to(CRAWLER)), *rel], CRAWLER)
+        return meta
+
+
+def promote_dataset(ds: str) -> dict:
+    """Make any pages dataset (e.g. output/merged_pages.jsonl) the index input; the old input is kept as .prev."""
+    from data import resolve
+    src = resolve(ds)
+    if src.name.startswith(("sitemap_urls", "topic_pages", "site_count_pages")):
+        raise RuntimeError("only hust pages (with page text) can feed the index")
+    if src.resolve() == INDEX_INPUT.resolve():
+        raise RuntimeError("that is already the index input")
+    with _lock:
+        if INDEX_INPUT.exists() and not INDEX_INPUT.is_symlink():
+            INDEX_INPUT.replace(INDEX_INPUT.with_name("hust_pages.prev.jsonl"))
+        tmp = INDEX_INPUT.with_suffix(".tmp")
+        if src.suffix == ".gz":
+            import gzip
+            with gzip.open(src, "rb") as fi, open(tmp, "wb") as fo:
+                shutil.copyfileobj(fi, fo)
+        else:
+            shutil.copyfile(src, tmp)
+        tmp.replace(INDEX_INPUT)
+        for p in RUNS.glob("*/run.json"):
+            m = json.loads(p.read_text(encoding="utf-8"))
+            if m.pop("promoted", None):
+                write(m)
+        info = {"source": ds, "at": now()}
+        (OUTPUT / "index_input.json").write_text(json.dumps(info), encoding="utf-8")
+        return info
+
+
+def index_input() -> dict | None:
+    p = OUTPUT / "index_input.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except ValueError:
+        return None
+
+
+# --------------------------------------------------------------------------- shared crawl state
+_state_lock = threading.Lock()
+
+
+def crawl_state(max_age: int = 300) -> Path:
+    """output/crawl_state.txt.gz for laptops (see ircrawler/crawlstate.py), rebuilt when older than max_age s."""
+    sys.path.insert(0, str(CRAWLER / "scripts"))
+    import export_crawl_state
+    dest = OUTPUT / "crawl_state.txt.gz"
+    with _state_lock:
+        if not dest.exists() or time.time() - dest.stat().st_mtime > max_age:
+            export_crawl_state.export(OUTPUT, dest, SEARCH_ENGINE / "data" / "links.jsonl.gz")
+    return dest
+
+
+IMPORT_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+MAX_IMPORT = 2 * 1024 ** 3
+
+
+def save_import(name: str, stream, length: int) -> dict:
+    """Store an uploaded pages file as output/imports/<name>_pages.jsonl[.gz] (gzip detected by its bytes)."""
+    name = (name or "").strip().lower().removesuffix(".gz").removesuffix(".jsonl").removesuffix("_pages")
+    if not IMPORT_NAME.match(name):
+        raise ValueError("name: lowercase letters, digits, - and _ (e.g. ruven_ts)")
+    if not 0 < length <= MAX_IMPORT:
+        raise ValueError("empty file or larger than 2 GB")
+    d = OUTPUT / "imports"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f".upload-{name}"
+    left = length
+    with open(tmp, "wb") as f:
+        while left:
+            chunk = stream.read(min(1 << 20, left))
+            if not chunk:
+                break
+            f.write(chunk)
+            left -= len(chunk)
+    if left:
+        tmp.unlink(missing_ok=True)
+        raise ValueError("upload cut off")
+    with open(tmp, "rb") as f:
+        gz = f.read(2) == b"\x1f\x8b"
+    dest = d / f"{name}_pages.jsonl{'.gz' if gz else ''}"
+    import gzip
+    try:
+        with (gzip.open(tmp, "rt", encoding="utf-8") if gz else open(tmp, encoding="utf-8")) as f:
+            first = json.loads(f.readline())
+        if not isinstance(first, dict) or not str(first.get("url", "")).startswith("http"):
+            raise ValueError
+    except (ValueError, OSError, UnicodeDecodeError):
+        tmp.unlink(missing_ok=True)
+        raise ValueError("not a pages file: the first line must be a JSON record with a url") from None
+    tmp.replace(dest)
+    return {"saved": str(dest.relative_to(CRAWLER)), "bytes": length}
 
 
 def reindex() -> dict:

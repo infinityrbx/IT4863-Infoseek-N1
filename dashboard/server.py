@@ -40,7 +40,8 @@ GET = {
                                         p.get("sort", "line"), p.get("offset", 0), p.get("limit", 50)),
     "/api/page": lambda p: data.page(p["ds"], int(p["i"])),
     "/api/coverage": lambda p: data.coverage(p["ds"], p.get("sitemap", "output/sitemap_urls.jsonl")),
-    "/api/runs": lambda p: {"runs": runs.list_runs(), "current": (runs.current() or {}).get("id")},
+    "/api/runs": lambda p: {"runs": runs.list_runs(), "current": (runs.current() or {}).get("id"),
+                            "index_input": runs.index_input()},
     # not "/api/log": ad and privacy blockers (EasyPrivacy) drop requests to URLs like that
     "/api/joboutput": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
     "/api/spiders": lambda p: spiders_info(),
@@ -59,6 +60,8 @@ POST = {
     "/api/promote": lambda j: runs.promote(j["id"]),
     "/api/reindex": lambda j: runs.reindex(),
     "/api/discover": lambda j: runs.discover(),
+    "/api/merge": lambda j: runs.merge(j.get("datasets")),
+    "/api/promote_ds": lambda j: runs.promote_dataset(j.get("ds", "")),
     "/api/topic/check": lambda j: runs.check_topic(j.get("text", "")),
     "/api/topic/save": lambda j: runs.save_topic(j.get("name", ""), j.get("text", "")),
 }
@@ -71,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("DASHBOARD_ACCESS_LOG"):
             super().log_message(fmt, *a)
 
-    def send(self, body, ctype="application/json", code=200):
+    def send(self, body, ctype="application/json", code=200, headers=None):
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False, default=str).encode()
         self.send_response(code)
@@ -81,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -106,6 +111,14 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             page = (HERE / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
             return self.send(page.encode(), "text/html; charset=utf-8")
+        if path == "/api/crawl_state":   # for laptops: python -m scrapy crawl hust -a state=crawl_state.txt.gz
+            try:
+                body = runs.crawl_state().read_bytes()
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=500)
+            return self.send(body, "application/gzip",
+                             headers={"Content-Disposition": 'attachment; filename="crawl_state.txt.gz"'})
         if path in GET:
             return self._call(GET[path], p)
         self.send({"error": "not found"}, code=404)
@@ -117,9 +130,12 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin and urlparse(origin).netloc != self.headers.get("X-Forwarded-Host", self.headers.get("Host")):
             return self.send({"error": "cross-origin request refused"}, code=403)
+        n = int(self.headers.get("Content-Length") or 0)
+        if path == "/api/import":   # raw body: a pages file crawled on another machine
+            name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+            return self._call(lambda _: runs.save_import(name, self.rfile, n), None)
         if path not in POST:
             return self.send({"error": "not found"}, code=404)
-        n = int(self.headers.get("Content-Length") or 0)
         if n > 200_000:
             return self.send({"error": "request too large"}, code=413)
         try:
