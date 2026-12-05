@@ -56,12 +56,16 @@ class SiteCountSpider(scrapy.Spider):
     def __init__(self, start="https://hust.edu.vn/", domains="hust.edu.vn", include_subdomains="0",
                  max_depth="0", follow_listing="1", count_tag_archives="0", dedup_content="1",
                  save_content="0", exclude_hosts="", max_pages_per_host="0",
-                 summary="output/site_count_summary.json", state="", shard="", *args, **kwargs):
+                 summary="output/site_count_summary.json", state="", shard="", known_refetch_depth="1",
+                 *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Shared crawl state (ircrawler/crawlstate.py): pages others already crawled are never
         # requested, and their unvisited links are extra start URLs. shard=i/n splits hosts.
         self.state_path = state
         self.shard = parse_shard(shard)
+        # Known pages this close to a start page (home, category pages) are still fetched, not saved,
+        # so articles published since the last crawl are found through them.
+        self.known_refetch_depth = int(known_refetch_depth)
         self.known: set[str] = set()
         self.frontier: list[str] = []
         self.seed_urls = [u.strip() for u in start.split(",") if u.strip()]
@@ -270,7 +274,7 @@ class SiteCountSpider(scrapy.Spider):
             if self.shard and not in_shard(host_of(target), self.shard):
                 self._skip("other_shard", target)
                 continue
-            if self.known and page_key(target) in self.known:
+            if self.known and depth + 1 > self.known_refetch_depth and page_key(target) in self.known:
                 self._skip("already_known", target)
                 continue
             r = self._host_skip_reason(target) or skip_reason_for_url(

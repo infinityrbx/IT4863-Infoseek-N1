@@ -79,7 +79,11 @@ def test_spider_skips_known_pages_and_starts_from_frontier(tmp_path, monkeypatch
     items = [o for o in out if isinstance(o, dict)]
     follows = [o.url for o in out if isinstance(o, Request)]
     assert items == []                                            # known page: not saved again
-    assert follows == ["https://hust.edu.vn/fresh"]               # known link: not requested
+    assert follows == ["https://hust.edu.vn/fresh"]               # deep known link: not requested
+    home = HtmlResponse("https://hust.edu.vn/", body=body, encoding="utf-8",
+                        request=Request("https://hust.edu.vn/", meta={"depth": 0}))
+    shallow = [o.url for o in sp.parse(home) if isinstance(o, Request)]
+    assert "https://hust.edu.vn/known" in shallow                 # depth 1: re-fetched for new links
     resp2 = HtmlResponse("https://hust.edu.vn/fresh", body=body, encoding="utf-8",
                          request=Request("https://hust.edu.vn/fresh", meta={"depth": 2}))
     item = next(o for o in sp.parse(resp2) if isinstance(o, dict))

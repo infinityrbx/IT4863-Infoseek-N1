@@ -111,8 +111,9 @@ Everyone runs the same crawler; the server says what is already done.
        -s JOBDIR=crawls/mine -O output/mine_pages.jsonl      # person 2 uses shard=2/3, person 3 shard=3/3
    ```
 
-   A known page is never requested; a known start page is fetched for its links but not saved
-   again. Hosts are split by a hash of the host name, so the shares never overlap. Each saved page
+   A known page is never saved again. Known pages one link from a start page (home and category
+   pages) are still fetched so new articles are found through them (`-a known_refetch_depth=1`);
+   deeper known pages are not requested at all. Hosts are split by a hash of the host name, so the shares never overlap. Each saved page
    now also records its in-scope `links`, so the next crawl state has a better frontier.
 3. Upload `output/mine_pages.jsonl` in Overview (**Upload**; or copy it to the server's
    `output/imports/<name>_pages.jsonl`), then merge as below.

@@ -46,12 +46,13 @@ class HustSpider(SiteCountSpider):
 
     def __init__(self, start=None, domains="hust.edu.vn", include_subdomains="1", save_content="1",
                  max_pages_per_host="3000", summary="output/hust_summary.json", seeds_file=str(SEEDS_FILE),
-                 state="", shard="", *args, **kwargs):
+                 state="", shard="", known_refetch_depth="1", *args, **kwargs):
         if start is None:
             start = ",".join(default_start_urls(seeds_file))
         super().__init__(start=start, domains=domains, include_subdomains=include_subdomains,
                          save_content=save_content, max_pages_per_host=max_pages_per_host,
-                         summary=summary, state=state, shard=shard, *args, **kwargs)
+                         summary=summary, state=state, shard=shard,
+                         known_refetch_depth=known_refetch_depth, *args, **kwargs)
 
 
 def read_seeds_file(path) -> list[str]:
