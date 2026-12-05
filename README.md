@@ -76,12 +76,21 @@ Useful options for any spider:
 ## Nhiệm vụ 1: crawl hust.edu.vn and its subdomains
 
 ```bash
+python scripts/discover_subdomains.py --lists ../hust.edu.vn-2026/*.txt   # find subdomains first
 caffeinate -i python -m scrapy crawl hust -s JOBDIR=crawls/hust
 ```
 
+`scripts/discover_subdomains.py` finds `*.hust.edu.vn` hosts by itself: certificate transparency
+logs (crt.sh, certspotter), links in pages already crawled, `output/*_summary.json`, any URL lists
+given with `--lists`, and DNS lookups of common names. It probes each host once (DNS, then
+`GET /`) and writes `output/subdomains.json` (every candidate with its verdict: live, login,
+redirect, error, unreachable, no_dns, excluded) and `output/subdomain_seeds.txt` (live hosts).
+The spider starts from every host in that file as well as the built-in list. Re-run it before
+each big crawl; with a JOBDIR, the new hosts are added and pages already crawled are skipped.
+
 The command is the same as `site_count` with these defaults:
 
-- **Subdomains are crawled.** It starts from hust.edu.vn and about 55 known content subdomains (admissions, students, the 6 schools, the faculties and the institutes; see `SUBDOMAIN_SEEDS` in `ircrawler/spiders/hust.py`). Any other `*.hust.edu.vn` found through links is crawled too.
+- **Subdomains are crawled.** It starts from hust.edu.vn, every live host in `output/subdomain_seeds.txt`, and about 55 known content subdomains (admissions, students, the 6 schools, the faculties and the institutes; see `SUBDOMAIN_SEEDS` in `ircrawler/spiders/hust.py`). Any other `*.hust.edu.vn` found through links is crawled too.
 - **Portals are excluded.** Login portals, webmail, the LMS, grade lookup and library-catalogue search (`EXCLUDED_HOSTS` in `ircrawler/filters.py`) are skipped. To add more, use `-a exclude_hosts=x.hust.edu.vn,y.hust.edu.vn`.
 - **Each subdomain is capped** at 3,000 pages (`-a max_pages_per_host=...`, 0 = no cap). The main site isn't capped.
 - **Each page stores its content.** Besides URL and title, every line has `text` (main content via trafilatura), `h1`, `meta`, `lang` and `publish_time`. That's the input for the search index.
