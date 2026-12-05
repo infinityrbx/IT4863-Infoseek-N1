@@ -3,9 +3,10 @@
     python scripts/discover_subdomains.py           # find live *.hust.edu.vn hosts first
     python -m scrapy crawl hust -s JOBDIR=crawls/hust
 
-Start URLs: hust.edu.vn, the built-in SUBDOMAIN_SEEDS, and every host in
-output/subdomain_seeds.txt (written by scripts/discover_subdomains.py from certificate logs,
-links in crawled pages, other groups' lists and DNS guesses). Pass -a seeds_file= to skip it.
+Start URLs: hust.edu.vn and every host in output/subdomain_seeds.txt (written by
+scripts/discover_subdomains.py from certificate logs, links in crawled pages, other groups' lists
+and DNS guesses). There is no hand-written host list: without that file the crawl starts from
+hust.edu.vn alone and reaches subdomains through links. Pass -a seeds_file= to skip it.
 
 Same counting/filtering rules as `site_count`, plus:
   * subdomains (*.hust.edu.vn) are crawled; login portals, webmail, LMS, grade lookup and
@@ -28,23 +29,6 @@ from .site_count import SiteCountSpider
 
 SEEDS_FILE = Path(__file__).resolve().parents[2] / "output" / "subdomain_seeds.txt"
 log = logging.getLogger(__name__)
-
-# Subdomains linked from hust.edu.vn that publish public content. Used as extra start URLs so
-# that rarely-linked ones are reached too; any other *.hust.edu.vn found via links is crawled as well.
-SUBDOMAIN_SEEDS = [
-    # general / admissions / students
-    "en", "ts", "ts-hn", "tsa", "tuyensinhdaihoc", "sdh", "ctsv", "svbk", "csv", "alumni",
-    "congdoan", "ktx", "tuyendung", "bulletin", "library", "jst", "research", "htqt", "event",
-    "dtlt", "clc", "bktech", "bk-fund", "xttn",
-    # schools (trường)
-    "soict", "sme", "scls", "smse", "sem", "seee",
-    # faculties (khoa)
-    "fami", "sofl", "fed", "fpt", "gdqp", "gdtc", "sep", "set", "sie", "mse", "see", "bme",
-    # institutes / centres (viện)
-    "iet", "fintech", "act", "ai4life", "aist", "bkcs", "icea", "navis", "vjiist", "inapro",
-    "bmec", "srn", "qmfs",
-]
-
 
 class HustSpider(SiteCountSpider):
     name = "hust"
@@ -83,10 +67,7 @@ def read_seeds_file(path) -> list[str]:
 
 
 def default_start_urls(seeds_file=SEEDS_FILE) -> list[str]:
-    hosts = ["hust.edu.vn"] + [f"{s}.hust.edu.vn" for s in SUBDOMAIN_SEEDS]
     found = read_seeds_file(seeds_file)
-    hosts += found
-    unique = list(dict.fromkeys(hosts))
-    log.info("hust start hosts: %d built-in + %d from %s = %d unique",
-             len(SUBDOMAIN_SEEDS) + 1, len(found), seeds_file or "-", len(unique))
+    unique = list(dict.fromkeys(["hust.edu.vn"] + found))
+    log.info("hust start hosts: hust.edu.vn + %d from %s = %d unique", len(found), seeds_file or "-", len(unique))
     return [f"https://{h}/" for h in unique]
