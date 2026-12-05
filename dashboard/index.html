@@ -617,7 +617,7 @@ function colorLog(t) {
 async function pollLog() {
   if (!logRun) return;
   try {
-    const r = await api("log", {id: logRun, offset: logOffset});
+    const r = await api("joboutput", {id: logRun, offset: logOffset});
     if (r.text) {
       const el = $("#log"); el.insertAdjacentHTML("beforeend", colorLog(r.text));
       if (el.childNodes.length > 4000) el.innerHTML = el.innerHTML.slice(-200000);

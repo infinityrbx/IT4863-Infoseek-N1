@@ -162,6 +162,7 @@ def test_http_page_api_and_post_guards(http):
     code, body = _req(http + "/api/pages?ds=output/hust_pages.jsonl.gz&q=hoc+phi")
     assert json.loads(body)["total"] == 1
     assert _req(http + "/api/page?ds=../../etc/passwd&i=0")[0] == 400
+    assert _req(http + "/api/joboutput?id=bad")[0] == 400                 # the log endpoint (not /api/log: ad blockers)
     # POSTs need the page's token, and a foreign Origin is refused even with it
     assert _req(http + "/api/start", {"spider": "hust"})[0] == 403
     assert _req(http + "/api/start", {"spider": "hust"}, {"X-Token": "wrong"})[0] == 403
