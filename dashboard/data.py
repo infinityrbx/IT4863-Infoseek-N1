@@ -75,6 +75,8 @@ def list_datasets() -> list[dict]:
     files = [p for p in OUTPUT.glob("*") if PAGE_FILE.match(p.name)]
     if RUNS.exists():
         files += [p for p in RUNS.glob("*/*") if PAGE_FILE.match(p.name)]
+    if (OUTPUT / "imports").exists():   # crawls made elsewhere and copied here, e.g. hosts that block the server
+        files += [p for p in (OUTPUT / "imports").glob("*") if PAGE_FILE.match(p.name)]
     for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True):
         st = p.stat()
         rel = str(p.relative_to(CRAWLER))

@@ -1,0 +1,47 @@
+"""scripts/merge_pages.py: one record per page, best copy wins."""
+import gzip
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import merge_pages  # noqa: E402
+
+
+def _write(path, recs, tail=""):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "wt", encoding="utf-8") as f:
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
+        f.write(tail)
+
+
+def test_merge_keeps_best_copy_per_page(tmp_path):
+    server = tmp_path / "server.jsonl"
+    mac = tmp_path / "mac_pages.jsonl.gz"
+    _write(server, [
+        {"url": "https://hust.edu.vn/a", "status": 200, "text": "short", "fetched_at": "2026-12-05T10:00:00"},
+        {"url": "https://sdh.hust.edu.vn/x", "status": 200, "text": "sdh page", "fetched_at": "2026-12-05T10:00:00"},
+        {"url": "https://hust.edu.vn/b", "status": 404, "text": "", "fetched_at": "2026-12-05T10:00:00"},
+    ], tail='{"url": "https://broken')
+    _write(mac, [
+        {"url": "http://www.hust.edu.vn/a/?utm_source=x", "status": 200, "text": "much longer text", "fetched_at": "2026-12-04"},
+        {"url": "https://hust.edu.vn/b", "status": 200, "text": "now it works", "fetched_at": "2026-12-04"},
+        {"url": "https://ts.hust.edu.vn/", "host": "ts.hust.edu.vn", "status": 200, "text": "tuyển sinh", "fetched_at": "2026-12-05"},
+        {"url": "https://sdh.hust.edu.vn/x", "status": 200, "text": "sdh page", "fetched_at": "2026-12-01"},
+        {"title": "no url"},
+    ])
+    out = tmp_path / "merged_pages.jsonl"
+    s = merge_pages.merge([server, mac], out)
+    rows = {r["url"]: r for r in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
+    assert s["pages"] == len(rows) == 4
+    assert rows["http://www.hust.edu.vn/a/?utm_source=x"]["text"] == "much longer text"   # more text wins
+    assert rows["https://hust.edu.vn/b"]["status"] == 200                                  # 200 beats 404
+    assert rows["https://sdh.hust.edu.vn/x"]["fetched_at"] == "2026-12-05T10:00:00"       # tie: newest fetch
+    assert "https://ts.hust.edu.vn/" in rows
+    a, b = s["inputs"]
+    assert (a["read"], a["bad_lines"], a["new"], a["kept"]) == (3, 1, 3, 1)
+    assert (b["read"], b["no_url"], b["replaced"], b["duplicates"], b["new"], b["kept"]) == (5, 1, 2, 1, 1, 3)
+    summ = json.loads((tmp_path / "merged_summary.json").read_text(encoding="utf-8"))
+    assert summ["content_pages_by_host"]["ts.hust.edu.vn"] == 1 and summ["pages"] == 4
+    assert not list(tmp_path.glob("*.tmp"))

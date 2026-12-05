@@ -97,6 +97,25 @@ The command is the same as `site_count` with these defaults:
 - **Pages are cached** (gzipped, in `.scrapy/httpcache-hust`), so they can be re-extracted later without downloading again.
 - **Speed:** each host still gets 1 request every 2 s, and 4 hosts are crawled in parallel.
 
+### Hosts that block the server: crawl them elsewhere and merge
+
+Some hosts refuse the server's IP (ts.hust.edu.vn drops connections from infinity-server, which is
+in Laos, but answers from Vietnam). Crawl those from a laptop and merge the pages in:
+
+```bash
+# on the laptop, from the crawler folder: only the blocked hosts, no subdomain hopping
+python -m scrapy crawl hust -a start=https://ts.hust.edu.vn/ -a domains=ts.hust.edu.vn \
+    -a include_subdomains=0 -a seeds_file= -O output/mac_pages.jsonl -s JOBDIR=crawls/blocked
+# copy it to the server's output/imports/ (any name ending in _pages.jsonl or _pages.jsonl.gz)
+scp output/mac_pages.jsonl infinity-server:infoseek/crawler/output/imports/
+```
+
+Then in the dashboard's Overview, tick the server crawl and `imports/mac_pages.jsonl`, press
+**Merge selected** (or run `python scripts/merge_pages.py output/merged_pages.jsonl IN1 IN2 ...`),
+press **Use for index** on `merged_pages.jsonl`, and **Rebuild search index** in Crawls.
+The merge keeps one record per page (same `page_key`): an HTTP 200 over anything else, then the
+copy with more text, then the newest fetch.
+
 `output/hust_summary.json` has the page count per subdomain (`content_pages_by_host`), which is what the report needs.
 
 ## T2: How many content pages does hust.edu.vn have?

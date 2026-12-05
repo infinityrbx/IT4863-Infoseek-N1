@@ -155,9 +155,12 @@
     <div class="tiles" id="ovTiles"></div>
     <div class="grid g2">
       <div class="card">
-        <h3>Crawl outputs</h3>
-        <table><thead><tr><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead>
+        <div class="row" style="justify-content:space-between"><h3 style="margin:0">Crawl outputs</h3>
+          <button class="btn" id="mergeBtn" disabled title="Combine the ticked datasets into output/merged_pages.jsonl, one record per page">Merge selected</button></div>
+        <table><thead><tr><th></th><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead>
           <tbody id="dsTable"></tbody></table>
+        <div class="msg" id="dsMsg"></div>
+        <p class="faint" style="font-size:12.5px">Merge: tick the server crawl and the pages imported from another machine (<span class="mono">output/imports/</span>, e.g. hosts that block the server), then Merge selected. Each page is kept once (HTTP 200, then more text, then newest). Then press Use for index on <span class="mono">merged_pages.jsonl</span> and rebuild the index in Crawls.</p>
       </div>
       <div class="card">
         <h3>Recent jobs</h3>
@@ -363,7 +366,7 @@ const STATE = {running: "run", pausing: "run", stopping: "run", finished: "good"
 const stateBadge = s => `<span class="badge ${STATE[s] ?? ""}">${s === "running" ? '<span class="dot"></span>' : ""}${esc(s)}</span>`;
 
 const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-const jobName = x => x.kind === "reindex" ? "rebuild index" : x.kind === "discover" ? "find subdomains" : x.spider;
+const jobName = x => x.kind === "reindex" ? "rebuild index" : x.kind === "discover" ? "find subdomains" : x.kind === "merge" ? "merge datasets" : x.spider;
 
 /* ---------------- tabs + state ---------------- */
 let datasets = [], current = null, pg = {offset: 0}, logRun = null, logOffset = 0, runsCache = [];
@@ -406,11 +409,14 @@ async function loadOverview() {
     tile(idx ? (idx.records != null ? fmt(idx.records) : bytes(idx.bytes)) : "–", `search index input <span class="mono">${idx ? esc(idx.id.split("/").pop()) : ""}</span>`) +
     tile(fmt(r.runs.filter(x => x.kind === "crawl").length), "dashboard crawls") +
     tile(r.current ? "running" : lastDone ? when(lastDone.ended) : "–", r.current ? esc(r.current) : "last finished job");
+  const idxable = d => d.kind === "pages" && !/(^|\/)(sitemap_urls|topic_pages|site_count_pages)/.test(d.id) && !/hust_pages\.jsonl$/.test(d.id);
   $("#dsTable").innerHTML = datasets.map(d => `<tr>
+      <td>${d.kind === "pages" ? `<input type="checkbox" class="dsPick" value="${esc(d.id)}" aria-label="Pick for merge">` : ""}</td>
       <td><div class="ellip" style="max-width:300px" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono">${esc(d.id)}</div></td>
       <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td>
-      <td><div class="acts" style="flex-wrap:nowrap"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button></div></td></tr>`).join("")
-    || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
+      <td><div class="acts" style="justify-content:flex-end"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}</div></td></tr>`).join("")
+    || `<tr><td colspan="6" class="empty">No crawl output yet.</td></tr>`;
+  $("#mergeBtn").disabled = true;
   $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(jobName(x))}<div class="faint mono">${esc(x.id)}</div></td>
       <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
     || `<tr><td colspan="4" class="empty">No jobs started from the dashboard yet.</td></tr>`;
@@ -420,6 +426,19 @@ document.addEventListener("click", e => {
   if (b) { localStorage.setItem("crawlerDs", b.dataset.ds); document.querySelectorAll("select.ds").forEach(s => s.value = b.dataset.ds); pg = {offset: 0}; show(b.dataset.open); }
   const l = e.target.closest("tr[data-log]");
   if (l && !e.target.closest("button")) { show("crawls"); openLog(l.dataset.log); }
+});
+
+/* ---------------- merge ---------------- */
+$("#dsTable").addEventListener("change", () => { $("#mergeBtn").disabled = document.querySelectorAll(".dsPick:checked").length < 2; });
+$("#mergeBtn").onclick = async () => {
+  const picked = [...document.querySelectorAll(".dsPick:checked")].map(c => c.value);
+  try { const r = await post("merge", {datasets: picked}); say($("#dsMsg"), `Merging ${picked.length} datasets into ${r.output}. The log is in Crawls.`); await loadRuns(); openLog(r.id); }
+  catch (err) { say($("#dsMsg"), err.message, "err"); }
+};
+$("#dsTable").addEventListener("click", async e => {
+  const b = e.target.closest("[data-promote-ds]"); if (!b || !armed(b)) return;
+  try { await post("promote_ds", {ds: b.dataset.promoteDs}); say($("#dsMsg"), `${b.dataset.promoteDs} is now the index input. Rebuild the search index in Crawls to use it.`); loadOverview(); }
+  catch (err) { say($("#dsMsg"), err.message, "err"); }
 });
 
 /* ---------------- subdomains ---------------- */
@@ -636,7 +655,7 @@ async function loadRuns() {
   const r = await api("runs"); runsCache = r.runs; setLive(r);
   if (!spiders) renderArgs();
   const promoted = r.runs.find(x => x.promoted);
-  $("#idxInfo").textContent = promoted ? `index input: run ${promoted.id}` : "index input: output/hust_pages.jsonl(.gz)";
+  $("#idxInfo").textContent = r.index_input ? `index input: ${r.index_input.source}` : promoted ? `index input: run ${promoted.id}` : "index input: output/hust_pages.jsonl(.gz)";
   $("#reindex").disabled = !!r.current;
   $("#cStart").disabled = !!r.current;
   $("#runRows").innerHTML = r.runs.map(x => `<tr class="click" data-log-row="${esc(x.id)}" ${x.id === logRun ? 'style="background:var(--brand-soft)"' : ""}>
@@ -698,7 +717,7 @@ async function pollLog() {
 function setLive(r) {
   const cur = r.runs.find(x => x.id === r.current);
   $("#live").classList.toggle("on", !!cur);
-  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : cur.kind === "discover" ? "finding subdomains" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
+  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : cur.kind === "discover" ? "finding subdomains" : cur.kind === "merge" ? "merging datasets" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
 }
 setInterval(async () => {
   const tab = location.hash.slice(1) || "overview";

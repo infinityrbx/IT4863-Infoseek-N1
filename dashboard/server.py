@@ -40,7 +40,8 @@ GET = {
                                         p.get("sort", "line"), p.get("offset", 0), p.get("limit", 50)),
     "/api/page": lambda p: data.page(p["ds"], int(p["i"])),
     "/api/coverage": lambda p: data.coverage(p["ds"], p.get("sitemap", "output/sitemap_urls.jsonl")),
-    "/api/runs": lambda p: {"runs": runs.list_runs(), "current": (runs.current() or {}).get("id")},
+    "/api/runs": lambda p: {"runs": runs.list_runs(), "current": (runs.current() or {}).get("id"),
+                            "index_input": runs.index_input()},
     # not "/api/log": ad and privacy blockers (EasyPrivacy) drop requests to URLs like that
     "/api/joboutput": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
     "/api/spiders": lambda p: spiders_info(),
@@ -59,6 +60,8 @@ POST = {
     "/api/promote": lambda j: runs.promote(j["id"]),
     "/api/reindex": lambda j: runs.reindex(),
     "/api/discover": lambda j: runs.discover(),
+    "/api/merge": lambda j: runs.merge(j.get("datasets")),
+    "/api/promote_ds": lambda j: runs.promote_dataset(j.get("ds", "")),
     "/api/topic/check": lambda j: runs.check_topic(j.get("text", "")),
     "/api/topic/save": lambda j: runs.save_topic(j.get("name", ""), j.get("text", "")),
 }

@@ -197,3 +197,29 @@ def test_discover_job_refused_while_another_runs(crawler, monkeypatch):
     monkeypatch.setitem(runs._procs, "x", Busy())
     with pytest.raises(RuntimeError):
         runs.discover()
+
+
+def test_merge_and_promote_dataset(crawler, monkeypatch):
+    imports = crawler / "output" / "imports"
+    imports.mkdir()
+    (imports / "mac_pages.jsonl").write_text(json.dumps({"url": "https://ts.hust.edu.vn/z", "status": 200}) + "\n")
+    ids = {d["id"] for d in data.list_datasets()}
+    assert "output/imports/mac_pages.jsonl" in ids
+    with pytest.raises(ValueError):
+        runs.merge(["output/hust_pages.jsonl.gz"])                   # needs two
+    with pytest.raises(ValueError):
+        runs.merge(["output/hust_pages.jsonl.gz", "../etc/passwd"])  # outside output/
+    launched = {}
+    monkeypatch.setattr(runs, "_launch", lambda meta, cmd, cwd: launched.update(cmd=cmd, meta=meta))
+    meta = runs.merge(["output/hust_pages.jsonl.gz", "output/imports/mac_pages.jsonl"])
+    assert meta["kind"] == "merge" and launched["cmd"][1:] == [
+        "scripts/merge_pages.py", "output/merged_pages.jsonl", "output/hust_pages.jsonl.gz", "output/imports/mac_pages.jsonl"]
+    # any hust-style pages file can become the index input; gz is unpacked
+    info = runs.promote_dataset("output/imports/mac_pages.jsonl")
+    assert runs.INDEX_INPUT.read_text().startswith('{"url": "https://ts.hust.edu.vn/z"')
+    assert runs.index_input() == info
+    with pytest.raises(RuntimeError):
+        runs.promote_dataset("output/sitemap_urls.jsonl")
+    runs.promote_dataset("output/hust_pages.jsonl.gz")
+    assert runs.INDEX_INPUT.read_text().count("\n") == 3
+    assert (crawler / "output" / "hust_pages.prev.jsonl").exists()
