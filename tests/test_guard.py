@@ -21,6 +21,8 @@ def test_trap_rules_from_the_last_crawl():
     assert s("https://clc.hust.edu.vn/lich-thi/hue.nguyenthi1@hust.edu.vn") == "broken_link"
     assert s("https://ai4life.hust.edu.vn/a/%22https:/hust.edu.vn/en/news") == "broken_link"
     assert s("https://dtlt.hust.edu.vn/notification?skip=1284") == "pagination"
+    assert s("https://ts.hust.edu.vn/training-cate/nganh-dao-tao-dai-hoc?alphabet=B&dgtd=k00&thtp=d07") == "query_trap"
+    assert s("https://ts.hust.edu.vn/training-cate/nganh-dao-tao-dai-hoc") is None
     # pages that were really saved last time must stay allowed
     assert s("https://fed.hust.edu.vn/en/news/news/icef-2026-brings-together-16.html") is None
     assert s("https://research.hust.edu.vn/seee/tin-tuc/tin-%22hot%22-thang-4-postkGLl33") is None
