@@ -73,6 +73,12 @@
   th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 8px 10px; border-bottom: 1px solid var(--grid); vertical-align: top; }
   tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg2); }
+  .grid > * { min-width: 0; }   /* let cards shrink instead of pushing past the grid */
+  .tscroll { overflow-x: auto; }
+  .dsTbl td.dsName { width: 100%; }
+  .dsTbl .ellip { max-width: none; }
+  .dsTbl .dsPath { font-size: 12px; overflow-wrap: anywhere; }
+  .dsTbl .dsActs { margin-top: 6px; flex-wrap: wrap; }
   .ellip { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: var(--bg2); color: var(--muted); }
   .badge.good { background: var(--good-soft); color: var(--good); }
@@ -157,8 +163,8 @@
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3 style="margin:0">Crawl outputs</h3>
           <button class="btn" id="mergeBtn" disabled title="Combine the ticked datasets into output/merged_pages.jsonl, one record per page">Merge selected</button></div>
-        <table><thead><tr><th></th><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead>
-          <tbody id="dsTable"></tbody></table>
+        <div class="tscroll"><table class="dsTbl"><thead><tr><th></th><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th></tr></thead>
+          <tbody id="dsTable"></tbody></table></div>
         <div class="msg" id="dsMsg"></div>
         <p class="faint" style="font-size:12.5px">Merge: tick the server crawl and the pages imported from another machine (<span class="mono">output/imports/</span>, e.g. hosts that block the server), then Merge selected. Each page is kept once (HTTP 200, then more text, then newest). Then press Use for index on <span class="mono">merged_pages.jsonl</span> and rebuild the index in Crawls.</p>
       </div>
@@ -424,10 +430,10 @@ async function loadOverview() {
   const idxable = d => d.kind === "pages" && !/(^|\/)(sitemap_urls|topic_pages|site_count_pages)/.test(d.id) && !/hust_pages\.jsonl$/.test(d.id);
   $("#dsTable").innerHTML = datasets.map(d => `<tr>
       <td>${d.kind === "pages" ? `<input type="checkbox" class="dsPick" value="${esc(d.id)}" aria-label="Pick for merge">` : ""}</td>
-      <td><div class="ellip" style="max-width:300px" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono">${esc(d.id)}</div></td>
-      <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td>
-      <td><div class="acts" style="justify-content:flex-end"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}</div></td></tr>`).join("")
-    || `<tr><td colspan="6" class="empty">No crawl output yet.</td></tr>`;
+      <td class="dsName"><div class="ellip" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono dsPath">${esc(d.id)}</div>
+        <div class="acts dsActs"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}</div></td>
+      <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
   $("#mergeBtn").disabled = true;
   $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(jobName(x))}<div class="faint mono">${esc(x.id)}</div></td>
       <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
