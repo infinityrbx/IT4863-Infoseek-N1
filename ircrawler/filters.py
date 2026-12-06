@@ -45,7 +45,10 @@ PAGINATION_PARAMS = {
 TRAP_PARAMS = {"p_p_id", "p_p_lifecycle", "p_p_state", "p_p_mode", "redirect", "returnurl",
                "return_url", "replytocom", "print", "format", "lang_switch", "sort", "order",
                "orderby", "filter", "view", "month", "year", "date", "calendar",
-               "download"}  # NukeViet attachment links: ?download=1&id=0
+               "download",  # NukeViet attachment links: ?download=1&id=0
+               # ts.hust.edu.vn program list filters (letter, subject group, language, test type):
+               # every combination is its own URL, 18,038 of the 20,705 pages of the 2026-12-05 ts crawl.
+               "alphabet", "thtp", "dgtd", "ct"}
 FEED_RE = re.compile(r"/(feed|rss|atom|wp-json|xmlrpc\.php|trackback|embed)(/|$)", re.I)
 TAG_ARCHIVE_RE = re.compile(r"/(tag|tags|author|category-feed|attachment)/", re.I)
 # NukeViet's work calendar has a page per week, linked forever forwards and backwards (2019..2034
