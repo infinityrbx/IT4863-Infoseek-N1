@@ -171,7 +171,7 @@ const PER_PAGE = 10, MAX_PAGES = 10;
 const EXAMPLES = ['điểm chuẩn 2025', 'học phí đại học chính quy', 'xét tuyển tài năng', 'kỳ thi đánh giá tư duy',
                   'ký túc xá', 'học bổng tân sinh viên', 'tuyen sinh thac si', 'international admissions'];
 let RUNS = {};
-let state = {q: '', run: 'R4', run2: 'R1', cmp: false, host: '', page: 1};
+let state = {q: '', run: 'V4', run2: 'V1', cmp: false, host: '', page: 1};
 
 /* ---------- rendering ---------- */
 function siteLine(url, host) {
@@ -326,8 +326,11 @@ function wireBox(form, input) {
 function load() {
   const p = new URLSearchParams(location.search);
   if (!p.get('q')) { showHome(); return; }
-  state = {q: p.get('q'), run: p.get('run') || 'R4', run2: p.get('cmp') || 'R1', cmp: !!p.get('cmp'),
+  state = {q: p.get('q'), run: p.get('run') || 'V4', run2: p.get('cmp') || 'V1', cmp: !!p.get('cmp'),
            host: p.get('host') || '', page: +(p.get('page') || 1)};
+  // links to runs that are hidden now (R1-R5) fall back to the default runs
+  if (RUNS && !RUNS[state.run]) state.run = 'V4';
+  if (RUNS && !RUNS[state.run2]) state.run2 = 'V1';
   showResults(false);
 }
 

@@ -13,6 +13,9 @@ Steps (each one is a report section):
   3. PageRank over the link graph between indexed pages
   4. Vietnamese word segmentation with pyvi for the *_seg fields
   5. bulk index
+  6. cosine norms ||d|| per zone for SMART lnc.ltc (Ch04), from Elasticsearch's own term vectors
+
+    python3 build_index.py --norms-only            # step 6 alone, on an index built with the lnc mapping
 """
 from __future__ import annotations
 
@@ -27,7 +30,9 @@ import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
 
-from common import ES, HERE, INDEX, SETTINGS, es, fold, segment
+import math
+
+from common import ES, HERE, INDEX, SETTINGS, ZONES, es, fold, segment
 
 
 def _crawler_dir():
@@ -161,6 +166,43 @@ def seg_pair(args):
     return segment(title or ""), segment(text or "")
 
 
+def cosine_norms(batch=100, log=print) -> int:
+    """Store ||d|| = sqrt(sum_t (1 + log10 tf_t,d)^2) per zone in cos_norm.<zone> (lnc, Ch04 s.3).
+    Term frequencies come from Elasticsearch's term vectors, so the terms are exactly those it scores."""
+    ids, done, after = [], 0, None
+    total = es("GET", f"/{INDEX}/_count")["count"]
+    while True:
+        body = {"size": 1000, "_source": False, "sort": [{"_doc": "asc"}], "query": {"match_all": {}}}
+        if after:
+            body["search_after"] = after
+        hits = es("POST", f"/{INDEX}/_search", body)["hits"]["hits"]
+        if not hits:
+            break
+        after = hits[-1]["sort"]
+        ids += [h["_id"] for h in hits]
+    for i in range(0, len(ids), batch):
+        chunk = ids[i:i + batch]
+        r = es("POST", f"/{INDEX}/_mtermvectors", {"ids": chunk, "parameters": {
+            "fields": [f"{z}.lnc" for z in ZONES], "positions": False, "offsets": False, "term_statistics": False,
+            "field_statistics": False}})
+        lines = []
+        for d in r["docs"]:
+            norms = {}
+            for f, tv in (d.get("term_vectors") or {}).items():
+                z = f.removesuffix(".lnc")
+                ss = sum((1 + math.log10(t["term_freq"])) ** 2 for t in tv.get("terms", {}).values())
+                if ss:
+                    norms[z] = round(math.sqrt(ss), 5)
+            lines += [json.dumps({"update": {"_id": d["_id"]}}), json.dumps({"doc": {"cos_norm": norms}})]
+        if lines:
+            es("POST", f"/{INDEX}/_bulk", ("\n".join(lines) + "\n").encode())
+        done += len(chunk)
+        log(f"\r6. cosine norms {done}/{total}", end="", flush=True)
+    es("POST", f"/{INDEX}/_refresh")
+    log("")
+    return done
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--crawl", default=CRAWL)
@@ -168,8 +210,12 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="index only the first N pages (trial)")
     ap.add_argument("--no-seg", action="store_true", help="skip pyvi word segmentation (faster)")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
+    ap.add_argument("--norms-only", action="store_true", help="only (re)compute the lnc cosine norms")
     args = ap.parse_args()
     t0 = time.time()
+    if args.norms_only:
+        cosine_norms()
+        return
 
     pages = load_pages(args.crawl, args.limit)
     print(f"1. {len(pages)} pages read from {args.crawl}")
@@ -216,7 +262,9 @@ def main():
             batch = []
             print(f"\r5. indexed {i}/{len(keep)}", end="", flush=True)
     es("POST", f"/{INDEX}/_refresh")
-    print(f"\n   {len(keep)} pages in index '{INDEX}' at {ES}, {errors} errors, {time.time() - t0:.0f}s total")
+    print(f"\n   {len(keep)} pages in index '{INDEX}' at {ES}, {errors} errors ({time.time() - t0:.0f}s so far)")
+    cosine_norms()
+    print(f"   done, {time.time() - t0:.0f}s total")
 
     top = sorted(keep, key=lambda k: -pr[k])[:20]
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)

@@ -1,9 +1,12 @@
 """Evaluation (Ch05): pooling, metrics, significance, and fitting the zone weights (Ch04 s.7).
 
+Metrics are the Ch05 ones: P@10, R-Precision, AP/MAP, nDCG@10 and MRR.
+
 Workflow:
     python3 evaluate.py pool            # 1. union of the top 10 of every run -> eval/pool.json
     python3 search.py serve             # 2. judge every pooled page at http://localhost:8000/judge
-    python3 evaluate.py fit             # 3. fit zone boosts + PageRank weight on the TRAIN queries -> weights.json
+    python3 evaluate.py fit             # 3. fit V3/V4 (zone weights g_i, pivot slope, phrase bonus, g(d) weight)
+                                        #    on the TRAIN queries -> weights.json
     python3 evaluate.py pool            # 4. pool again: the fitted runs may rank new pages; judge those too
     python3 evaluate.py eval            # 5. metrics on the TEST queries -> eval/results.md
     python3 evaluate.py zone-g          # Ch04 closed-form g (title vs body) from your judgments
@@ -23,7 +26,8 @@ import math
 import os
 import random
 
-from common import HERE, INDEX, WEIGHTS_FILE, es, load_weights, runs, search, terms
+from common import (BASELINE_RUN, HERE, INDEX, WEIGHTS_FILE, es, load_vsm_weights, load_weights, normalized,
+                    runs, search, terms)
 
 EVAL = os.path.join(HERE, "eval")
 QUERIES = os.path.join(EVAL, "queries.tsv")
@@ -63,9 +67,10 @@ def ranking(q, run_name=None, k=100, run=None):
 
 # --------------------------------------------------------------------------- metrics
 def metrics(ranked, judged, k=10):
-    """P@k, AP, nDCG@k (gain 2^g - 1), RR. Unjudged pages count as not relevant."""
+    """P@k, R-Precision, AP, nDCG@k (gain 2^g - 1), RR (Ch05). Unjudged pages count as not relevant."""
     rel = {d for d, g in judged.items() if g >= 1}
     p = sum(1 for d in ranked[:k] if d in rel) / k
+    r_prec = sum(1 for d in ranked[:len(rel)] if d in rel) / len(rel) if rel else 0.0
     hits, ap = 0, 0.0
     for i, d in enumerate(ranked, 1):
         if d in rel:
@@ -77,7 +82,7 @@ def metrics(ranked, judged, k=10):
     idcg = sum((2 ** g - 1) / math.log2(i + 1) for i, g in enumerate(ideal, 1))
     rr = next((1 / i for i, d in enumerate(ranked, 1) if d in rel), 0.0)
     judged_at_k = sum(1 for d in ranked[:k] if d in judged) / k
-    return {"P@10": p, "MAP": ap, "nDCG@10": dcg / idcg if idcg else 0.0, "MRR": rr, "judged@10": judged_at_k}
+    return {"P@10": p, "R-Prec": r_prec, "MAP": ap, "nDCG@10": dcg / idcg if idcg else 0.0, "MRR": rr, "judged@10": judged_at_k}
 
 
 def mean(xs):
@@ -140,7 +145,7 @@ def cmd_eval(a):
                 hits = search(q["query"], r, 100, source=None)["hits"]
                 for i, h in enumerate(hits, 1):
                     f.write(f"{q['qid']} Q0 {h['_id']} {i} {h['_score']:.4f} {r}\n")
-    cols = ["P@10", "MAP", "nDCG@10", "MRR", "judged@10"]
+    cols = ["P@10", "R-Prec", "MAP", "nDCG@10", "MRR", "judged@10"]
     base = a.baseline
     lines = [f"# Results on {len(qs)} {a.split} queries ({datetime.date.today()})", "",
              f"Unjudged pages count as not relevant; judged@10 shows how complete the judgments are. "
@@ -162,13 +167,70 @@ def cmd_eval(a):
     print(f"\nfull table: {out}; TREC run files: eval/runs/")
 
 
+def _save_weights(update: dict):
+    w = json.load(open(WEIGHTS_FILE, encoding="utf-8")) if os.path.exists(WEIGHTS_FILE) else {}
+    w.update(update)
+    json.dump(w, open(WEIGHTS_FILE, "w", encoding="utf-8"), indent=1)
+
+
 def cmd_fit(a):
-    """Coordinate ascent on the zone boosts (then the PageRank weight) to maximize nDCG@10 on train."""
+    """Coordinate ascent for V3/V4 on the train queries, maximizing nDCG@10:
+    zone weights g_i (kept summing to 1, Ch04 s.7), pivot slope (Ch04 s.3), phrase bonus,
+    then the weight w of the static quality g(d) in the net score (Ch04 s.5)."""
+    qs, qrels = judged_queries("train")
+    if not qs:
+        raise SystemExit("No judged train queries yet.")
+    v = load_vsm_weights()
+    base = dict(runs()["V3"])
+    raw = {z: round(g * 10, 3) for z, g in v["zones"].items()}   # coordinate ascent on raw weights, normalized
+
+    def score(zones, slope, phrase, g=0.0):
+        run = dict(base, zones=normalized(zones), slope=slope, phrase=phrase, g=g)
+        return score_run(qs, qrels, run=run, metric="nDCG@10")
+
+    slope, phrase = v["slope"], v["phrase"]
+    best = score(raw, slope, phrase)
+    print(f"start g_i {normalized(raw)} slope {slope} phrase {phrase}: nDCG@10 = {best:.4f} on {len(qs)} train queries")
+    for sweep in range(a.sweeps):
+        for z in raw:
+            if z == "content":
+                continue  # only the ratios matter
+            for val in [0, 0.5, 1, 2, 3, 5, 8]:
+                trial = dict(raw, **{z: val})
+                sc = score(trial, slope, phrase)
+                if sc > best + 1e-6:
+                    best, raw = sc, trial
+                    print(f"  sweep {sweep + 1}: {z} = {val:g} -> {best:.4f}")
+        for val in [1.0, 0.9, 0.75, 0.6, 0.5, 0.3]:
+            sc = score(raw, val, phrase)
+            if sc > best + 1e-6:
+                best, slope = sc, val
+                print(f"  sweep {sweep + 1}: slope = {val:g} -> {best:.4f}")
+        for val in [0, 0.05, 0.1, 0.2, 0.4]:
+            sc = score(raw, slope, val)
+            if sc > best + 1e-6:
+                best, phrase = sc, val
+                print(f"  sweep {sweep + 1}: phrase = {val:g} -> {best:.4f}")
+    g_best, g_score = 0.0, best
+    for val in [0.05, 0.1, 0.2, 0.3, 0.5, 1.0]:
+        sc = score(raw, slope, phrase, val)
+        if sc > g_score + 1e-6:
+            g_best, g_score = val, sc
+    zones = {z: round(x, 4) for z, x in normalized(raw).items()}
+    print(f"V3: g_i {zones} slope {slope} phrase {phrase} -> {best:.4f}; V4: w = {g_best} -> {g_score:.4f}")
+    _save_weights({"vsm": {"zones": zones, "slope": slope, "phrase": phrase, "g": g_best,
+                           "train_ndcg10_V3": round(best, 4), "train_ndcg10_V4": round(g_score, 4),
+                           "train_queries": len(qs), "fitted": datetime.datetime.now().isoformat(timespec="seconds")}})
+    print(f"saved {WEIGHTS_FILE}. V3 and V4 use it now. Run `evaluate.py pool` again and judge any new pages.")
+
+
+def cmd_fit_bm25(a):
+    """Hidden runs R3/R4 (BM25): coordinate ascent on the zone boosts, then the PageRank weight."""
     qs, qrels = judged_queries("train")
     if not qs:
         raise SystemExit("No judged train queries yet.")
     zones, _ = load_weights()
-    base = dict(runs()["R3"])
+    base = dict(runs(include_hidden=True)["R3"])
     grid = [0, 0.5, 1, 1.5, 2, 3, 5, 8]
 
     def score(z, pr=0):
@@ -193,11 +255,10 @@ def cmd_fit(a):
         if s > pr_score + 1e-6:
             pr_best, pr_score = w, s
     print(f"zones {zones} nDCG@10 = {best:.4f}; PageRank weight {pr_best} -> {pr_score:.4f}")
-    json.dump({"zones": zones, "pagerank": pr_best, "train_ndcg10_R3": round(best, 4),
-               "train_ndcg10_R4": round(pr_score, 4), "train_queries": len(qs),
-               "fitted": datetime.datetime.now().isoformat(timespec="seconds")},
-              open(WEIGHTS_FILE, "w", encoding="utf-8"), indent=1)
-    print(f"saved {WEIGHTS_FILE}. R3-R5 use it now. Run `evaluate.py pool` again and judge any new pages.")
+    _save_weights({"zones": zones, "pagerank": pr_best, "train_ndcg10_R3": round(best, 4),
+                   "train_ndcg10_R4": round(pr_score, 4), "train_queries": len(qs),
+                   "fitted": datetime.datetime.now().isoformat(timespec="seconds")})
+    print(f"saved {WEIGHTS_FILE}. R3-R5 use it now.")
 
 
 def cmd_zone_g(a):
@@ -233,12 +294,14 @@ if __name__ == "__main__":
     p = sub.add_parser("pool", help="pool the top pages of every run for judging")
     p.add_argument("--runs", default=",".join(runs()))
     p.add_argument("--depth", type=int, default=10)
-    p = sub.add_parser("eval", help="P@10, MAP, nDCG@10, MRR per run + significance")
+    p = sub.add_parser("eval", help="P@10, R-Prec, MAP, nDCG@10, MRR per run + significance")
     p.add_argument("--split", default="test", choices=["train", "test", "all"])
-    p.add_argument("--baseline", default="R2")
-    p = sub.add_parser("fit", help="fit zone boosts and PageRank weight on train queries")
+    p.add_argument("--baseline", default=BASELINE_RUN)
+    p = sub.add_parser("fit", help="fit V3/V4: zone weights, pivot slope, phrase bonus, g(d) weight")
+    p.add_argument("--sweeps", type=int, default=2)
+    p = sub.add_parser("fit-bm25", help="hidden runs: fit R3/R4 zone boosts and PageRank weight")
     p.add_argument("--sweeps", type=int, default=2)
     p = sub.add_parser("zone-g", help="closed-form g for title vs body (Ch04 s.7)")
     p.add_argument("--split", default="train", choices=["train", "test", "all"])
     a = ap.parse_args()
-    {"pool": cmd_pool, "eval": cmd_eval, "fit": cmd_fit, "zone-g": cmd_zone_g}[a.cmd](a)
+    {"pool": cmd_pool, "eval": cmd_eval, "fit": cmd_fit, "fit-bm25": cmd_fit_bm25, "zone-g": cmd_zone_g}[a.cmd](a)

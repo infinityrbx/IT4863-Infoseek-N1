@@ -36,6 +36,15 @@ in_python() {  # run a command in the search-engine folder with the server's Pyt
 echo "== 2. requirements"
 in_python .venv-docker/bin/pip install -q --disable-pip-version-check -r requirements.txt
 
+# An index built before the chapter-4 runs (V1-V4) has no lnc fields or cosine norms: rebuild it once.
+if [ "${REBUILD_INDEX:-false}" != "true" ] && ! in_python python3 -c "
+import json, sys, urllib.request
+m = json.load(urllib.request.urlopen('http://127.0.0.1:9200/hust/_mapping'))
+sys.exit(0 if 'cos_norm' in json.dumps(m) else 1)" 2>/dev/null; then
+  echo "== 3. the index has no lnc cosine norms yet (V1-V4 need them): rebuilding it"
+  REBUILD_INDEX=true
+fi
+
 if [ "${REBUILD_INDEX:-false}" = "true" ]; then
   echo "== 3. rebuild the index"
   in_python .venv-docker/bin/python build_index.py
