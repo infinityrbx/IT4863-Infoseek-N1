@@ -201,7 +201,7 @@ def main():
         p = pages[key]
         meta = p.get("meta") or {}
         doc = {
-            "url": p["url"], "host": p.get("host"), "lang": (p.get("lang") or meta.get("lang") or "")[:2],
+            "url": p["url"], "host": p.get("host"), "source": p.get("source") or "crawl", "lang": (p.get("lang") or meta.get("lang") or "")[:2],
             "title": p.get("title") or "", "h1": " | ".join(p.get("h1") or []),
             "description": meta.get("description") or "",
             "anchor": " | ".join(a for a, _ in anchors.get(key, collections.Counter()).most_common(30)),
@@ -225,6 +225,7 @@ def main():
         "exact_duplicates": kinds["exact"], "near_duplicates": kinds["near"],
         "links_between_indexed_pages": len(edges), "pages_with_anchor_text": len(anchors),
         "pages_by_host": collections.Counter(pages[k].get("host") for k in keep).most_common(),
+        "pages_by_source": collections.Counter(pages[k].get("source") or "crawl" for k in keep).most_common(),
         "top_pagerank": [{"url": pages[k]["url"], "title": pages[k].get("title"), "pagerank": round(pr[k], 2),
                           "inlinks": inlinks[k]} for k in top],
         "duplicates": [{"url": pages[k]["url"], "duplicate_of": pages[v]["url"], "kind": kind}
