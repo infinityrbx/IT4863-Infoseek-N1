@@ -46,6 +46,7 @@ GET = {
     "/api/joboutput": lambda p: runs.log_tail(p["id"], p.get("offset", 0)),
     "/api/spiders": lambda p: spiders_info(),
     "/api/subdomains": lambda p: data.subdomains(p.get("ds", "")),
+    "/api/index_report": lambda p: data.index_report(),
     "/api/topics": lambda p: runs.list_topics(),
     "/api/topic": lambda p: {"name": p["name"], "text": runs.read_topic(p["name"])},
 }

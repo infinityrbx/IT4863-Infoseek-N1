@@ -54,7 +54,16 @@ def test_pagerank_mean_is_one_and_hub_wins():
 def test_exact_duplicates_are_found():
     text = " ".join(f"word{i}" for i in range(200))
     pages = {"https://x/a": {"title": "A", "text": text}, "https://x/b": {"title": "B", "text": text}}
-    assert build_index.find_duplicates(pages) == {"https://x/b": ("https://x/a", "exact")}
+    assert build_index.find_duplicates(pages) == {"https://x/b": ("https://x/a", "exact", 1.0)}
+
+
+def test_near_duplicates_carry_their_jaccard():
+    words = [f"word{i}" for i in range(400)]
+    near = words[:-4] + ["other1", "other2", "other3", "other4"]
+    pages = {"https://x/a": {"title": "Same", "text": " ".join(words)},
+             "https://x/b": {"title": "Same", "text": " ".join(near)}}
+    kept, kind, score = build_index.find_duplicates(pages)["https://x/b"]
+    assert (kept, kind) == ("https://x/a", "near") and 0.9 <= score < 1
 
 
 def test_link_parser_reads_anchor_text_and_alt():

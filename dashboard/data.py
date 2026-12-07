@@ -20,6 +20,10 @@ from urllib.parse import urlsplit
 CRAWLER = Path(__file__).resolve().parents[1]
 OUTPUT = CRAWLER / "output"
 RUNS = OUTPUT / "runs"
+# search-engine/build_index.py writes this. On the server search-engine/ sits next to crawler/,
+# in the repository it is inside it.
+INDEX_REPORTS = [CRAWLER.parent / "search-engine" / "data" / "index_report.json",
+                 CRAWLER / "search-engine" / "data" / "index_report.json"]
 
 PAGE_FILE = re.compile(r"^(?:[\w-]+_pages|topic_pages|sitemap_urls|pages)\.jsonl(?:\.gz)?$")
 SIZE_BINS = [(0, 200), (200, 500), (500, 1000), (1000, 2000), (2000, 5000), (5000, 10000), (10000, None)]
@@ -337,3 +341,26 @@ def warm(names=None):
             except Exception:  # noqa: BLE001 - warming is best effort
                 pass
     threading.Thread(target=go, daemon=True).start()
+
+
+def index_report(max_pairs: int = 3000) -> dict:
+    """The last search-index build: pages read/indexed, duplicates dropped (with pairs), pages per
+    source and per host. {"missing": true} before the first build."""
+    path = next((p for p in INDEX_REPORTS if p.is_file()), None)
+    if path is None:
+        return {"missing": True}
+    rep = json.loads(path.read_text(encoding="utf-8"))
+    dups = rep.get("duplicates") or []
+    # near duplicates first, least similar first: those are the ones worth checking by eye
+    dups.sort(key=lambda d: (d.get("kind") != "near", d.get("jaccard") if d.get("jaccard") is not None else 1))
+    by_kind = Counter(d.get("kind") for d in dups)
+    return {
+        "built_at": rep.get("built_at"), "modified": path.stat().st_mtime, "input": rep.get("input"),
+        "pages_read": rep.get("pages_read"), "pages_indexed": rep.get("pages_indexed"),
+        "index_errors": rep.get("index_errors"),
+        "exact_duplicates": rep.get("exact_duplicates", by_kind.get("exact", 0)),
+        "near_duplicates": rep.get("near_duplicates", by_kind.get("near", 0)),
+        "pages_by_source": rep.get("pages_by_source") or [],
+        "pages_by_host": rep.get("pages_by_host") or [],
+        "duplicates": dups[:max_pairs], "duplicates_total": len(dups),
+    }

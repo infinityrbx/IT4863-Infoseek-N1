@@ -77,14 +77,14 @@ def load_pages(path, limit=0):
 def find_duplicates(pages, threshold=0.9):
     from datasketch import MinHash, MinHashLSH
     lsh = MinHashLSH(threshold=threshold, num_perm=128)
-    by_hash, dup_of = {}, {}
+    by_hash, dup_of, sigs = {}, {}, {}   # dup_of: key -> (kept key, "exact" | "near", Jaccard)
     for key, p in pages.items():
         text = " ".join(fold(p.get("text") or "").split())
         if len(text) < 300:  # short pages share templates; too risky to merge
             continue
         h = hashlib.sha1(text.encode()).hexdigest()
         if h in by_hash:
-            dup_of[key] = (by_hash[h], "exact")
+            dup_of[key] = (by_hash[h], "exact", 1.0)
             continue
         by_hash[h] = key
         words = text.split()
@@ -97,9 +97,10 @@ def find_duplicates(pages, threshold=0.9):
         title = fold(p.get("title") or "")
         near = [k for k in lsh.query(m) if fold(pages[k].get("title") or "") == title]
         if near:
-            dup_of[key] = (near[0], "near")
+            dup_of[key] = (near[0], "near", round(m.jaccard(sigs[near[0]]), 3))
         else:
             lsh.insert(key, m)
+            sigs[key] = m
     return dup_of
 
 
@@ -176,7 +177,7 @@ def main():
     dup_of = find_duplicates(pages)
     keep = [k for k in pages if k not in dup_of]
     keep_set = set(keep)
-    kinds = collections.Counter(kind for _, kind in dup_of.values())
+    kinds = collections.Counter(d[1] for d in dup_of.values())
     print(f"   dropped {kinds['exact']} exact and {kinds['near']} near duplicates, {len(keep)} pages left")
 
     edges, anchors = read_graph(args.links, keep_set, dup_of)
@@ -221,6 +222,7 @@ def main():
     top = sorted(keep, key=lambda k: -pr[k])[:20]
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)
     json.dump({
+        "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "input": os.path.basename(args.crawl),
         "pages_read": len(pages), "pages_indexed": len(keep), "index_errors": errors,
         "exact_duplicates": kinds["exact"], "near_duplicates": kinds["near"],
         "links_between_indexed_pages": len(edges), "pages_with_anchor_text": len(anchors),
@@ -228,8 +230,8 @@ def main():
         "pages_by_source": collections.Counter(pages[k].get("source") or "crawl" for k in keep).most_common(),
         "top_pagerank": [{"url": pages[k]["url"], "title": pages[k].get("title"), "pagerank": round(pr[k], 2),
                           "inlinks": inlinks[k]} for k in top],
-        "duplicates": [{"url": pages[k]["url"], "duplicate_of": pages[v]["url"], "kind": kind}
-                       for k, (v, kind) in dup_of.items()],
+        "duplicates": [{"url": pages[k]["url"], "duplicate_of": pages[v]["url"], "kind": kind, "jaccard": score}
+                       for k, (v, kind, score) in dup_of.items()],
     }, open(REPORT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"   report: {REPORT}")
 
