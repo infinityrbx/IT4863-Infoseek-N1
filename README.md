@@ -149,6 +149,13 @@ press **Use for index** on `merged_pages.jsonl`, and **Rebuild search index** in
 The merge keeps one record per page (same `page_key`): an HTTP 200 over anything else, then the
 copy with more text, then the newest fetch.
 
+Each merged page records where it came from in a `source` field (`run 20261205-101750-hust`,
+`import ts_mac`, ...). The search index keeps it, so `/api/sources` on the search server shows how
+many indexed pages came from each crawl, and `merged_summary.json` has `content_pages_by_source`.
+The merge also drops pages that the current skip rules in `ircrawler/filters.py` reject (work
+calendars, filter combinations, ...), so crawls made with older rules are cleaned on the way in.
+Pass `--keep-all` to `merge_pages.py` to keep them.
+
 `output/hust_summary.json` has the page count per subdomain (`content_pages_by_host`), which is what the report needs.
 
 ## T2: How many content pages does hust.edu.vn have?

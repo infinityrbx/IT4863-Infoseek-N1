@@ -59,6 +59,7 @@ SETTINGS = {
         **{z: ZONE for z in ZONES},
         "title_seg": SEG, "content_seg": SEG,
         "url": {"type": "keyword"}, "host": {"type": "keyword"}, "lang": {"type": "keyword"},
+        "source": {"type": "keyword"},   # which crawl the page came from (scripts/merge_pages.py)
         "published": {"type": "date", "ignore_malformed": True},
         "pagerank": {"type": "float"}, "inlinks": {"type": "integer"}, "text_chars": {"type": "integer"},
     }},

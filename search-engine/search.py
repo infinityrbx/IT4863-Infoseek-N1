@@ -105,6 +105,10 @@ def serve(port=8000, bind=None):
                 agg = es("POST", f"/{INDEX}/_search", {"size": 0, "aggs": {
                     "h": {"terms": {"field": "host", "size": 200}}}})["aggregations"]["h"]["buckets"]
                 return self.send([[b["key"], b["doc_count"]] for b in agg])
+            if u.path == "/api/sources":   # pages per crawl the index was built from
+                agg = es("POST", f"/{INDEX}/_search", {"size": 0, "aggs": {
+                    "s": {"terms": {"field": "source", "size": 50, "missing": "crawl"}}}})["aggregations"]["s"]["buckets"]
+                return self.send([[b["key"], b["doc_count"]] for b in agg])
             if u.path == "/api/queries":
                 qrels = read_qrels()
                 return self.send([dict(q, judged=len(qrels.get(q["qid"], {}))) for q in read_queries()])

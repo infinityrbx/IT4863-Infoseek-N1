@@ -45,3 +45,26 @@ def test_merge_keeps_best_copy_per_page(tmp_path):
     summ = json.loads((tmp_path / "merged_summary.json").read_text(encoding="utf-8"))
     assert summ["content_pages_by_host"]["ts.hust.edu.vn"] == 1 and summ["pages"] == 4
     assert not list(tmp_path.glob("*.tmp"))
+    assert rows["https://ts.hust.edu.vn/"]["source"] == "mac" and rows["https://hust.edu.vn/b"]["source"] == "mac"
+    assert rows["https://sdh.hust.edu.vn/x"]["source"] == "server"
+    assert summ["content_pages_by_source"] == {"mac": 3, "server": 1}
+
+
+def test_merge_labels_sources_and_drops_trap_pages(tmp_path):
+    run = tmp_path / "runs" / "20261205-101750-hust" / "pages.jsonl"
+    run.parent.mkdir(parents=True)
+    imp = tmp_path / "imports" / "ts_mac_pages.jsonl"
+    imp.parent.mkdir()
+    _write(run, [{"url": "https://hust.edu.vn/a", "status": 200, "text": "a"},
+                 {"url": "https://iet.hust.edu.vn/vi/workcalendar/x/Tuan-4-2034/", "status": 200, "text": "week"}])
+    _write(imp, [{"url": "https://ts.hust.edu.vn/p", "status": 200, "text": "p"},
+                 {"url": "https://ts.hust.edu.vn/training-cate/x?alphabet=B&thtp=d07", "status": 200, "text": "f"},
+                 {"url": "https://hust.edu.vn/old", "status": 200, "text": "o", "source": "import nov23"}])
+    out = tmp_path / "merged_pages.jsonl"
+    s = merge_pages.merge([run, imp], out)
+    rows = {r["url"]: r["source"] for r in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
+    assert rows == {"https://hust.edu.vn/a": "run 20261205-101750-hust", "https://ts.hust.edu.vn/p": "import ts_mac",
+                    "https://hust.edu.vn/old": "import nov23"}          # an earlier merge's source is kept
+    assert [i["dropped_by_rules"] for i in s["inputs"]] == [1, 1]
+    assert len(merge_pages.merge([run, imp], tmp_path / "all_pages.jsonl", apply_rules=False)["inputs"]) == 2
+    assert sum(1 for _ in (tmp_path / "all_pages.jsonl").open()) == 5
