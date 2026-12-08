@@ -296,7 +296,7 @@ else:
 # ================================================================ 2. Tóm tắt
 s = content("Tóm tắt tiến độ", TAG[1], "Từ báo cáo 23/11 đến nay nhóm đã làm được gì?", notes=(
     "[≈ 1 phút] Bốn con số phía trên tóm tắt phần đã làm: bộ thu thập tự tìm được 78 miền con, chạy 16 host song song; "
-    "chỉ mục đã đạt 20.584 trang ngày 04/12; và phần tìm kiếm hiện chỉ dùng 4 cách xếp hạng thuộc Chương 4. "
+    "chỉ mục đã đạt 20.584 trang ngày 04/12; và phần tìm kiếm dùng 4 cách xếp hạng thuộc Chương 4. "
     "Bên dưới là ba nhóm việc: đã xong, thay đổi trong hai ngày 07–08/12, và việc còn lại."))
 for k, (big, small) in enumerate([("78", "miền con tự phát hiện\n(23/11: 55 URL nhập tay)"),
                                   ("16", "host thu thập song song\n(23/11: 4 host)"),
@@ -310,7 +310,7 @@ card(s, 0.5, 2.75, 2.95, 3.0, "Đã hoàn thành", [
     "Bảng điều khiển crawler",
     "Bộ đánh giá Chương 5"], name="Đã xong")
 card(s, 3.53, 2.75, 2.95, 3.0, "Thay đổi 07–08/12", [
-    "Tìm kiếm chỉ còn V1–V4 (Chương 4); BM25 R1–R5 ẩn",
+    "Xếp hạng theo Chương 4: V1–V4",
     "Thêm R-Precision",
     "Bảng chỉ mục và số trang trùng trên dashboard",
     "Bỏ crawler theo chủ đề, dọn mã"], fill=TINT, line=RED, name="Thay đổi")
@@ -453,13 +453,13 @@ takeaway(s, 0.5, 5.9, 9.0, 0.95, [
     [B("Triển khai: "), N("chạy trên máy chủ, tự cập nhật khi merge vào main (CI chạy kiểm thử trước).")]], size=13.5)
 
 # ================================================================ 8. Xếp hạng theo Chương 4
-s = content("Xếp hạng: chỉ dùng phương pháp Chương 4", TAG[4], "Bốn cách xếp hạng V1–V4, mỗi cách thêm một kỹ thuật", notes=(
-    "[≈ 2 phút] Từ 08/12 hệ thống chỉ hiển thị các cách xếp hạng thuộc Chương 4, vì BM25 thuộc Chương 7 chưa học. V1 là "
+s = content("Xếp hạng theo Chương 4", TAG[4], "Bốn cách xếp hạng V1–V4, mỗi cách thêm một kỹ thuật", notes=(
+    "[≈ 2 phút] Hệ thống dùng bốn cách xếp hạng, đều thuộc Chương 4. V1 là "
     "cosine theo sơ đồ SMART lnc.ltc trên tiêu đề và nội dung: tài liệu dùng 1 + log tf, không idf, chuẩn hóa cosine; truy "
     "vấn dùng 1 + log tf nhân idf, chuẩn hóa cosine. V2 thêm chuẩn hóa độ dài có điểm xoay với độ dốc 0,75. V3 tính điểm "
     "theo miền có trọng số trên 5 miền, tổng trọng số bằng 1, cộng thêm điểm cho truy vấn khớp nguyên cụm từ. V4 cộng "
-    "điểm chất lượng tĩnh g(d), ở đây là PageRank chuẩn hóa: net-score = sim(q,d) + w·g(d). Các cách cũ R1–R5 dựa trên "
-    "BM25 vẫn còn trong mã nhưng bị ẩn khỏi giao diện."))
+    "điểm chất lượng tĩnh g(d), ở đây là PageRank chuẩn hóa: net-score = sim(q,d) + w·g(d). Mặc định là V4, "
+    "mốc so sánh là V1."))
 table(s, 0.5, 1.2, 9.0, [0.6, 3.6, 3.3, 1.5], [
     ["", "Kỹ thuật", "Công thức / tham số", "Mục Ch04"],
     ["V1", "Cosine SMART lnc.ltc, tiêu đề + nội dung", "d: 1+log tf, cosine · q: (1+log tf)·log(N/df), cosine", "mục 3"],
@@ -468,16 +468,12 @@ table(s, 0.5, 1.2, 9.0, [0.6, 3.6, 3.3, 1.5], [
     ["V4", "V3 + điểm chất lượng tĩnh g(d)", "net-score = sim(q,d) + w·g(d), w = 0,2; g = PageRank", "mục 5"]],
       size=11.5, row_h=0.62, name="Bảng V1-V4", left_cols=(1, 2), hl_rows=(4,),
       bold_cells=[(i, 0) for i in range(1, 5)])
-table(s, 0.5, 4.5, 5.4, [1.08] * 5, [
+table(s, 0.5, 4.5, 9.0, [1.8] * 5, [
     ["title", "h1", "description", "anchor", "content"],
     ["0,30", "0,15", "0,10", "0,15", "0,30"]], size=11.5, row_h=0.4, name="Trọng số miền", left_cols=())
-text(s, 0.5, 5.35, 5.4, 0.3, [dict(text="Trọng số miền gᵢ mặc định của V3/V4; sẽ học lại trên 15 truy vấn huấn luyện "
+text(s, 0.5, 5.35, 9.0, 0.3, [dict(text="Trọng số miền gᵢ mặc định của V3/V4; sẽ học lại trên 15 truy vấn huấn luyện "
                                         "(Ch04 mục 7).", size=11, italic=True, color=GREY)])
-card(s, 6.1, 4.5, 3.4, 2.35, "Đã ẩn (PR 15)", [
-    "R1 VSM TF-IDF cũ",
-    "R2–R5: BM25, BM25 theo miền, + PageRank, + phản hồi giả (Ch06, Ch07)",
-    "Vẫn chạy được để đối chiếu: INFOSEEK_ALL_RUNS=1"], size=11.5, head_size=13.5, name="Đã ẩn")
-takeaway(s, 0.5, 5.85, 5.4, 1.0, [[B("Mặc định: "), N("V4. Mốc so sánh (baseline): V1.")]], size=13)
+takeaway(s, 0.5, 5.85, 9.0, 1.0, [[B("Mặc định: "), N("V4. Mốc so sánh (baseline): V1.")]], size=13)
 
 # ================================================================ 9. Đánh giá
 s = content("Đánh giá theo Chương 5", TAG[5], "Đo chất lượng tìm kiếm như thế nào?", notes=(
@@ -532,14 +528,14 @@ takeaway(s, 0.5, 5.7, 9.0, 1.15, [
 
 # ================================================================ 11. Thay đổi 07–08/12
 s = content("Các thay đổi ngày 07–08/12", TAG[7], "Bảy pull request đã merge vào main", notes=(
-    "[≈ 1 phút 30 giây] Trong hai ngày gần đây nhóm merge bảy pull request. Quan trọng nhất là PR 15: phần tìm kiếm chỉ "
-    "giữ các phương pháp Chương 4 và 5. PR 14 thêm bảng chỉ mục trên dashboard. Các PR 16 đến 19 dọn mã: bỏ crawler theo "
+    "[≈ 1 phút 30 giây] Trong hai ngày gần đây nhóm merge bảy pull request. Quan trọng nhất là PR 15: xếp hạng theo "
+    "Chương 4 (V1–V4) và thêm R-Precision (Chương 5). PR 14 thêm bảng chỉ mục trên dashboard. Các PR 16 đến 19 dọn mã: bỏ crawler theo "
     "chủ đề, không dùng danh sách URL của nhóm khác khi tìm miền con, xóa mã không dùng. PR 20 đổi tên các cách xếp hạng "
     "sang tiếng Việt trên giao diện."))
 table(s, 0.5, 1.2, 9.0, [0.7, 2.2, 6.1], [
     ["PR", "Phần", "Nội dung"],
     ["#14", "Dashboard", "Bảng Chỉ mục tìm kiếm: số trang trùng đã bỏ, số trang theo nguồn và theo miền con"],
-    ["#15", "Tìm kiếm", "Chỉ còn V1–V4 (Chương 4); ẩn BM25 R1–R5; thêm R-Precision vào đánh giá"],
+    ["#15", "Tìm kiếm", "Xếp hạng theo Chương 4: V1–V4; thêm R-Precision vào đánh giá"],
     ["#16", "Crawler, dashboard", "Bỏ crawler theo chủ đề và tab Chủ đề"],
     ["#17", "Tìm miền con", "Bỏ tùy chọn --lists: không dùng danh sách URL của các nhóm khác"],
     ["#18", "Mã nguồn", "Xóa mã thừa của crawler theo chủ đề, cập nhật cây thư mục trong README"],
