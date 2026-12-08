@@ -90,6 +90,14 @@ python3 evaluate.py eval       # P@10, R-Prec, MAP, nDCG@10, MRR on the test que
 python3 evaluate.py zone-g     # Ch04 closed form g for title vs body, from your judgments
 ```
 
+On the server you only judge. Every deploy pools the top 10 of V1–V4 after restarting the site, and the **Pool, học trọng số và kết quả** panel at the top of /judge runs the other steps in the background and shows their log and the results table:
+
+- **Tạo lại pool** runs `evaluate.py pool`.
+- **Học trọng số (fit)** runs `evaluate.py fit`, then `pool` again so you can judge the pages the fitted runs bring up.
+- **Tính kết quả** runs `evaluate.py eval` on the chosen split (test, train or all).
+
+One job runs at a time, and a deploy that restarts the site cuts off a running job (it then shows as failed: start it again). The buttons need a token that only the password-protected /judge page carries.
+
 - Grades: 0 not relevant, 1 partly relevant, 2 answers the question. P@10, R-Precision, MAP and MRR count grade 1 or 2 as relevant. nDCG uses gain 2^grade - 1.
 - Judgments are saved in `eval/qrels.tsv` (TREC format) after every click, so several people can judge different queries one after another. Don't judge in two browsers at the same time.
 - `eval` also writes TREC run files to `eval/runs/`, so `trec_eval eval/qrels.tsv eval/runs/V4.tsv` works too.

@@ -124,9 +124,12 @@ def cmd_pool(a):
         new = sum(1 for d in docs if d not in qrels.get(q["qid"], {}))
         total_new += new
         print(f"{q['qid']} {q['query'][:40]:<40} pool {len(docs):3d}, to judge {new:3d}")
-    json.dump(pool, open(POOL, "w", encoding="utf-8"), indent=1)
+    tmp = POOL + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(pool, f, indent=1)
+    os.replace(tmp, POOL)
     print(f"\n{sum(len(v) for v in pool.values())} pooled pages, {total_new} not judged yet -> {POOL}")
-    print("Judge them at http://localhost:8000/judge (python3 search.py serve)")
+    print("Judge them at /judge (python3 search.py serve)")
 
 
 def cmd_eval(a):

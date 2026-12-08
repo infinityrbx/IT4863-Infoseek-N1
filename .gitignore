@@ -11,6 +11,9 @@ search-engine/weights.json
 search-engine/data/index_report.json
 search-engine/data/*.log
 search-engine/eval/runs/
+search-engine/eval/job.log
+search-engine/eval/job.json
+search-engine/eval/*.tmp
 output/runs/
 output/hust_pages.prev.jsonl
 .venv-docker/

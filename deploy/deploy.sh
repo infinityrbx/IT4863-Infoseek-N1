@@ -8,7 +8,8 @@
 #      never touching judgments, fitted weights, results or the Python environment on the server
 #   2. installs requirements into the server's .venv-docker (no-op when nothing changed)
 #   3. rebuilds the index when REBUILD_INDEX=true
-#   4. restarts the infoseek-web container and checks that search answers
+#   4. restarts the infoseek-web container and checks that search answers, then pools the
+#      top 10 of V1-V4 for every query so the /judge page has pages to judge
 #   5. restarts the crawler dashboard (infoseek-crawler) if it exists and no crawl is running in it
 set -euo pipefail
 
@@ -23,7 +24,7 @@ tar -C "$SRC" --exclude=./.git --exclude=./.github --exclude=./search-engine --e
   | tar -C "$ROOT/crawler" -xf -
 # Server-only state that must survive every deploy:
 tar -C "$SRC/search-engine" \
-    --exclude=./eval/qrels.tsv --exclude=./eval/pool.json --exclude=./eval/runs --exclude='./eval/results*.md' \
+    --exclude=./eval/qrels.tsv --exclude=./eval/pool.json --exclude='./eval/job.*' --exclude=./eval/runs --exclude='./eval/results*.md' \
     --exclude=./weights.json --exclude='./.venv*' --exclude=./data/index_report.json -cf - . \
   | tar -C "$ROOT/search-engine" -xf -
 chown -R "$OWNER" "$ROOT/crawler" "$ROOT/search-engine"
@@ -69,6 +70,13 @@ print(json.load(urllib.request.urlopen('http://127.0.0.1:8089/api/runs')).get('c
   docker restart infoseek-crawler >/dev/null
 }
 
+pool_for_judging() {  # the /judge page needs the top 10 of V1-V4 for every query; judging stays manual
+  echo "== 4b. pool the top 10 of every run for judging"
+  if in_python .venv-docker/bin/python evaluate.py pool | tail -2; then :; else
+    echo "   pooling failed (the site is deployed anyway); use 'Tạo lại pool' on /judge"
+  fi
+}
+
 echo "== 4. restart infoseek-web"
 docker restart infoseek-web >/dev/null
 for i in $(seq 1 30); do
@@ -78,6 +86,7 @@ r = json.load(urllib.request.urlopen('http://127.0.0.1:8088/api/search?q=hoc+phi
 assert r['hits'], 'search returned nothing'
 print('search OK:', r['hits'][0]['_source']['title'])" 2>/dev/null; then
     echo "deployed $(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo '')"
+    pool_for_judging
     restart_dashboard
     exit 0
   fi
