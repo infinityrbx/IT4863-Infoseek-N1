@@ -11,11 +11,10 @@ Three spiders for the IT4863 Information Retrieval assignments:
 | `site_count` | **T2**: estimate how many content pages `hust.edu.vn` has | `output/site_count_pages.jsonl`, `output/site_count_summary.json` |
 | `hust` | **Nhiệm vụ 1**: crawl hust.edu.vn **and its subdomains**, saving each page's text for the search index | `output/hust_pages.jsonl`, `output/hust_summary.json`, `output/hust_skipped.json` |
 | `sitemap_urls` | **T2**: list the URLs the site declares in its `sitemap.xml`, to compare with the crawl | `output/sitemap_urls.jsonl` |
-| `topic` | **Group project (BTL)**: focused crawler for a topic you choose | `output/topic_pages.jsonl`, `output/topic_summary_<config>.json` |
 
 ## Dashboard
 
-`dashboard/` is a web UI for this crawler: browse and analyse every crawl output, start, pause, resume and stop crawls with a live log, edit topic files, and hand a new `hust` crawl to the search index. Live at https://infoseek.lattana.me/crawler/ (password, as for /judge; setup in [`deploy/README.md`](deploy/README.md)). Locally, after the setup below:
+`dashboard/` is a web UI for this crawler: browse and analyse every crawl output, start, pause, resume and stop crawls with a live log, and hand a new `hust` crawl to the search index. Live at https://infoseek.lattana.me/crawler/ (password, as for /judge; setup in [`deploy/README.md`](deploy/README.md)). Locally, after the setup below:
 
 ```bash
 python dashboard/server.py            # http://127.0.0.1:8089/
@@ -24,10 +23,9 @@ python dashboard/server.py            # http://127.0.0.1:8089/
 | Tab | What it shows / does |
 |---|---|
 | Overview | every pages file in `output/` and every dashboard job, with record counts |
-| Pages | the pages of one crawl: search (diacritics optional), filter by host, depth, status, language, short text, duplicates, topic score; click a page for its text, metadata, headings and links |
+| Pages | the pages of one crawl: search (diacritics optional), filter by host, depth, status, language, short text, duplicates; click a page for its text, metadata, headings and links |
 | Analysis | pages per host, link depth, fetches per hour, text length, HTTP status, skipped URLs by reason, language, external hosts, groups of identical text; coverage against `sitemap_urls.jsonl` with the Lincoln–Petersen estimate |
 | Crawls | start any of the four spiders with its options and a page/time limit; pause (Ctrl+C once, the queue is kept in `job/`), resume, stop, kill; live log and counters. *Use for index* copies a finished `hust` crawl to `output/hust_pages.jsonl` (the old one is kept as `hust_pages.prev.jsonl`), and *Rebuild search index* runs `search-engine/build_index.py` |
-| Topics | edit `topics/*.yaml`, checked with the same parser the topic spider uses before saving |
 
 Each job lives in `output/runs/<id>/` (`run.json`, `crawl.log`, `pages.jsonl`, the spider's summary and skipped files, and the `job/` queue). One job runs at a time, and the politeness settings below can't be changed from the dashboard.
 
@@ -261,64 +259,7 @@ Together with the sitemap comparison, this gives you the number, how you got it,
 
 ---
 
-## Group project: topic-focused crawler
-
-### 1. Describe your topic in a YAML file
-
-Copy `topics/example_tuyen_sinh.yaml` (admissions at HUST) to `topics/<your_topic>.yaml` and edit it. Every key is commented in the example.
-
-- `seeds`: start URLs
-- `allowed_domains` and `include_subdomains`: the crawler never leaves these
-- `keywords`: a list, or `keyword: weight`. Matching ignores case and Vietnamese diacritics, so `hoc may` matches `học máy`.
-- `negative_keywords`: subtract points (e.g. `tuyển dụng` when your topic is admissions)
-- `field_weights`: a keyword in the title counts more than one in the body (default title 3, h1 3, description 2, keywords 2, url 1, text 1)
-- `min_score`: threshold for "on-topic"
-- `max_depth`, `off_topic_tunnel`: how far to go, and through how many off-topic pages in a row
-- `save_off_topic`, `drop_duplicates`, `near_dup_threshold`, `min_text_chars`
-
-### 2. Run it
-
-```bash
-scrapy crawl topic -a config=topics/example_tuyen_sinh.yaml
-scrapy crawl topic -a config=topics/my_topic.yaml -O output/my_topic.jsonl -s CLOSESPIDER_PAGECOUNT=1000
-```
-
-To tune `min_score`, set `save_off_topic: true`, run a small crawl and look at the `topic.score` values of pages you consider on-topic and off-topic.
-
-### How it decides what to crawl
-
-The crawler is best-first, in `ircrawler/spiders/topic.py`:
-
-- every page is scored against the keywords
-- links are followed from on-topic pages, and from at most `off_topic_tunnel` off-topic pages in a row, so it can pass through a hub page but not drift away
-- links whose anchor text or URL contain a keyword get a higher Scrapy priority, so they are fetched first
-- pages with less than `min_text_chars` of main text (hubs, listings) are used for links but not saved
-
-The summary file reports the **harvest rate** (on-topic pages / fetched pages). This is the standard metric for a focused crawler and is worth putting in the report.
-
-### Output: one JSON object per line
-
-```jsonc
-{
-  "url": "https://ts.hust.edu.vn/...",            // normalized
-  "fetched_url": "...", "status": 200, "depth": 2, "fetched_at": "2026-...",
-  "title": "...", "h1": ["..."],
-  "meta": {
-    "description": "...", "keywords": ["..."], "author": null, "robots": null, "lang": "vi",
-    "canonical": "https://...", "og": {"og:title": "...", "og:image": "...", "og:type": "article"}
-  },
-  "publish_time": {"value": "2026-03-10T09:00:00+07:00", "source": "json-ld"},
-  "text": "main content extracted by trafilatura ...", "text_chars": 3456,
-  "links": [{"url": "https://...", "anchor": "Điểm chuẩn 2026", "internal": true, "nofollow": false}],
-  "n_links": 87,
-  "topic": {"name": "...", "score": 21.0, "on_topic": true,
-            "matched_keywords": ["tuyển sinh", "điểm chuẩn"], "per_field": {"title": 9.0, "text": 12.0}},
-  "dedup": {"content_hash": "sha1...", "simhash": "16 hex digits",
-            "exact_duplicate_of": null, "near_duplicate_of": "https://...", "near_duplicate_jaccard": 0.86}
-}
-```
-
-### Where each field comes from
+## Where the page fields come from (`hust` spider)
 
 - **Links + anchor text.** Every `<a href>` on the page, normalized. Image links use `alt` or `title` as the anchor.
 - **Main content.** `trafilatura.extract` removes menus, footers and sidebars. If it returns nothing, the crawler falls back to the plain visible text.
@@ -329,10 +270,7 @@ The summary file reports the **harvest rate** (on-topic pages / fetched pages). 
   4. trafilatura's date guess
   5. a date in the URL (`/2024/05/12/`, `-20240512`)
   6. a `dd/mm/yyyy` date near the top of the page
-- **Duplicates.** This runs in `ircrawler/dedup.py`.
-  - *Exact:* SHA-1 of the normalized main text.
-  - *Near:* MinHash (128 permutations) of word 5-shingles, indexed with `datasketch.MinHashLSH`. A page whose estimated Jaccard similarity is at least `near_dup_threshold` to an earlier page gets `near_duplicate_of`.
-  - *SimHash:* a 64-bit SimHash is also stored, so you can compare the two methods. Hamming distance ≤ 3 usually means near-duplicate.
+- **Duplicates.** The crawl skips a page whose visible text is identical to one already saved (`duplicate_content`). Near duplicates are removed when the search index is built (`search-engine/build_index.py`, MinHash Jaccard ≥ 0.9 and the same title). `ircrawler/dedup.py` keeps the content hash, MinHash LSH and SimHash helpers for experiments.
 
 ## Project layout
 
@@ -346,16 +284,12 @@ crawler/
 │   ├── filters.py           skip rules (file types, login, search, pagination, errors)
 │   ├── extract.py           links, meta, title/h1, trafilatura text, publish time
 │   ├── dedup.py             content hash, MinHash LSH, SimHash
-│   ├── topic.py             YAML topic config + keyword scorer
-│   ├── pipelines.py         off-topic filter, duplicate marking
 │   ├── middlewares.py       backs off on 429 Too Many Requests
 │   ├── guard.py             skips low-yield URL patterns and hosts that keep failing
 │   └── spiders/
 │       ├── hust.py          Nhiệm vụ 1: hust.edu.vn + subdomains, with page text
 │       ├── site_count.py    T2 crawl
-│       ├── sitemap_urls.py  T2 sitemap list
-│       └── topic.py         BTL focused crawler
-├── topics/example_tuyen_sinh.yaml
+│       └── sitemap_urls.py  T2 sitemap list
 ├── scripts/compare_sitemap.py
 └── tests/test_core.py
 ```

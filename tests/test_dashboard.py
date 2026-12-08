@@ -42,10 +42,8 @@ def crawler(tmp_path, monkeypatch):
         {"url": "https://ts.hust.edu.vn/a", "skip_reason": None},
         {"url": "https://ts.hust.edu.vn/c", "skip_reason": None},
         {"url": "https://ts.hust.edu.vn/tag/x", "skip_reason": "tag_archive"}]))
-    (tmp_path / "topics").mkdir()
-    (tmp_path / "topics" / "t.yaml").write_text((ROOT / "topics" / "example_tuyen_sinh.yaml").read_text("utf-8"), "utf-8")
     for mod, attrs in ((data, {"CRAWLER": tmp_path, "OUTPUT": out, "RUNS": out / "runs"}),
-                       (runs, {"CRAWLER": tmp_path, "OUTPUT": out, "RUNS": out / "runs", "TOPICS": tmp_path / "topics",
+                       (runs, {"CRAWLER": tmp_path, "OUTPUT": out, "RUNS": out / "runs",
                                "INDEX_INPUT": out / "hust_pages.jsonl"})):
         for k, v in attrs.items():
             monkeypatch.setattr(mod, k, v)
@@ -89,14 +87,13 @@ def test_build_command_allows_only_known_options(crawler):
     assert "CLOSESPIDER_PAGECOUNT=50" in cmd and "CLOSESPIDER_TIMEOUT=120" in cmd and "HTTPCACHE_ENABLED=1" in cmd
     assert cmd[cmd.index("-O") + 1] == "output/runs/20260101-000000-hust/pages.jsonl"
     assert "-o" in runs.build_command("hust", {}, {}, d, resume=True)
-    assert runs.build_command("topic", {"config": "t.yaml"}, {}, d)[6] == "config=topics/t.yaml"
     for spider, args, limits in [
         ("hust", {"start": "x; rm -rf /"}, {}),
         ("hust", {"DOWNLOAD_DELAY": "0"}, {}),                # settings are not spider options
         ("hust", {}, {"DOWNLOAD_DELAY": "0"}),               # and not limits either
         ("hust", {"domains": "hust.edu.vn -s X=1"}, {}),
         ("hust", {}, {"pages": "-5"}),
-        ("topic", {"config": "../../etc/passwd"}, {}),
+        ("topic", {"config": "topics/t.yaml"}, {}),          # there is no topic spider any more
         ("shell", {}, {}),
     ]:
         with pytest.raises(ValueError):
@@ -104,21 +101,10 @@ def test_build_command_allows_only_known_options(crawler):
     assert not any("DOWNLOAD_DELAY" in c or "ROBOTSTXT" in c for c in cmd)
 
 
-def test_topic_check_and_save(crawler):
-    ok = runs.check_topic((crawler / "topics" / "t.yaml").read_text("utf-8"))
-    assert ok["ok"] and ok["summary"]["keywords"] == 11
-    assert not runs.check_topic("name: x\nseeds: []\nkeywords: [a]\n")["ok"]
-    assert not runs.check_topic("name: x\nbogus_key: 1\n")["ok"]
-    assert not runs.save_topic("new.yaml", "name: [")["ok"]
-    assert not (crawler / "topics" / "new.yaml").exists()
-    with pytest.raises(ValueError):
-        runs.save_topic("../evil.yaml", "x")
-
-
 def test_promote_keeps_previous_index_input(crawler):
     out = crawler / "output"
     (out / "hust_pages.jsonl").write_text("old\n")
-    for rid, spider in (("20260101-000000-hust", "hust"), ("20260102-000000-topic", "topic")):
+    for rid, spider in (("20260101-000000-hust", "hust"), ("20260102-000000-sitemap", "sitemap_urls")):
         (out / "runs" / rid).mkdir(parents=True)
         (out / "runs" / rid / "pages.jsonl").write_text('{"url": "https://a"}\n')
         runs.write({"id": rid, "kind": "crawl", "spider": spider, "state": "finished"})
@@ -126,7 +112,7 @@ def test_promote_keeps_previous_index_input(crawler):
     assert (out / "hust_pages.jsonl").read_text() == '{"url": "https://a"}\n'
     assert (out / "hust_pages.prev.jsonl").read_text() == "old\n"
     with pytest.raises(RuntimeError):
-        runs.promote("20260102-000000-topic")   # no page text for the index
+        runs.promote("20260102-000000-sitemap")   # no page text for the index
     with pytest.raises(RuntimeError):
         runs.delete("20260101-000000-hust")     # it feeds the index
 
@@ -166,9 +152,8 @@ def test_http_page_api_and_post_guards(http):
     # POSTs need the page's token, and a foreign Origin is refused even with it
     assert _req(http + "/api/start", {"spider": "hust"})[0] == 403
     assert _req(http + "/api/start", {"spider": "hust"}, {"X-Token": "wrong"})[0] == 403
-    assert _req(http + "/api/topic/check", {"text": "x"}, {"X-Token": server.TOKEN, "Origin": "https://evil.example"})[0] == 403
-    code, body = _req(http + "/api/topic/check", {"text": "name: x\n"}, {"X-Token": server.TOKEN})
-    assert code == 200 and json.loads(body)["ok"] is False
+    assert _req(http + "/api/merge", {"datasets": []}, {"X-Token": server.TOKEN, "Origin": "https://evil.example"})[0] == 403
+    assert _req(http + "/api/topics")[0] == 404                           # the Topics tab is gone
     assert _req(http + "/api/start", {"spider": "hust", "args": {"start": "file:///etc"}}, {"X-Token": server.TOKEN})[0] == 400
 
 

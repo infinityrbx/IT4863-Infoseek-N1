@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ircrawler.dedup import DuplicateDetector, hamming, simhash  # noqa: E402
 from ircrawler.filters import skip_reason_for_url  # noqa: E402
-from ircrawler.topic import TopicConfig, TopicScorer  # noqa: E402
 from ircrawler.urlnorm import in_domain, normalize_url, page_key  # noqa: E402
 
 
@@ -60,16 +59,3 @@ def test_dedup():
     r = d.check("u4", other)
     assert r["exact_duplicate_of"] is None and r["near_duplicate_of"] is None
     assert hamming(simhash(base), simhash(near)) < hamming(simhash(base), simhash(other))
-
-
-def test_topic_scoring(tmp_path):
-    p = tmp_path / "t.yaml"
-    p.write_text("name: t\nseeds: [https://a.vn/]\nallowed_domains: [a.vn]\n"
-                 "keywords: {tuyển sinh: 3, điểm chuẩn: 2}\nnegative_keywords: [tuyển dụng]\n"
-                 "min_score: 6\n", encoding="utf-8")
-    sc = TopicScorer(TopicConfig.load(p))
-    on = sc.score_page({"title": "Thông tin TUYEN SINH 2026", "text": "điểm chuẩn các ngành"})
-    assert on["on_topic"] and set(on["matched_keywords"]) == {"tuyển sinh", "điểm chuẩn"}
-    off = sc.score_page({"title": "Thông báo tuyển dụng", "text": "giảng viên"})
-    assert not off["on_topic"]
-    assert sc.score_link("Điểm chuẩn 2026", "https://a.vn/diem-chuan") > sc.score_link("Liên hệ", "https://a.vn/lien-he")
