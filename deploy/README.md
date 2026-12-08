@@ -38,7 +38,7 @@ The dashboard (`dashboard/`, see the main README) runs as its own container, `in
    Then `caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy` (or however Caddy runs there).
 3. Check: `curl -sI https://infoseek.lattana.me/crawler/` answers 401, and the page opens with the password.
 
-Protection, in layers: the port is bound to 127.0.0.1, so only Caddy reaches it; Caddy asks for the password on every request; and every action (start, pause, stop, kill, delete, promote, rebuild, save topic) needs a token that is only in the page itself, and is refused when another site's Origin sends it, so a malicious page can't use your logged-in browser to start a crawl. Crawls always use the polite settings in `ircrawler/settings.py`: the dashboard can only set a page limit, a time limit and the HTTP cache.
+Protection, in layers: the port is bound to 127.0.0.1, so only Caddy reaches it; Caddy asks for the password on every request; and every action (start, pause, stop, kill, delete, promote, rebuild, merge, upload) needs a token that is only in the page itself, and is refused when another site's Origin sends it, so a malicious page can't use your logged-in browser to start a crawl. Crawls always use the polite settings in `ircrawler/settings.py`: the dashboard can only set a page limit, a time limit and the HTTP cache.
 
 A deploy restarts `infoseek-crawler` to load new code, except while a crawl is running in it (restarting would cut the crawl off). After such a deploy, restart it by hand once the crawl is done: `docker restart infoseek-crawler`. A crawl cut off by a restart shows as *interrupted* and can be resumed.
 

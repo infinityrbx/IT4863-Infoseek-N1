@@ -1,4 +1,4 @@
-"""Crawler dashboard: browse and analyse crawl outputs, start/pause/stop crawls, edit topics.
+"""Crawler dashboard: browse and analyse crawl outputs, start/pause/stop crawls.
 
     python dashboard/server.py [--port 8089] [--bind 127.0.0.1]      (from the crawler folder)
 
@@ -47,8 +47,6 @@ GET = {
     "/api/spiders": lambda p: spiders_info(),
     "/api/subdomains": lambda p: data.subdomains(p.get("ds", "")),
     "/api/index_report": lambda p: data.index_report(),
-    "/api/topics": lambda p: runs.list_topics(),
-    "/api/topic": lambda p: {"name": p["name"], "text": runs.read_topic(p["name"])},
 }
 
 POST = {
@@ -63,8 +61,6 @@ POST = {
     "/api/discover": lambda j: runs.discover(),
     "/api/merge": lambda j: runs.merge(j.get("datasets")),
     "/api/promote_ds": lambda j: runs.promote_dataset(j.get("ds", "")),
-    "/api/topic/check": lambda j: runs.check_topic(j.get("text", "")),
-    "/api/topic/save": lambda j: runs.save_topic(j.get("name", ""), j.get("text", "")),
 }
 
 

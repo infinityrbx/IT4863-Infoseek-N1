@@ -25,7 +25,7 @@ RUNS = OUTPUT / "runs"
 INDEX_REPORTS = [CRAWLER.parent / "search-engine" / "data" / "index_report.json",
                  CRAWLER / "search-engine" / "data" / "index_report.json"]
 
-PAGE_FILE = re.compile(r"^(?:[\w-]+_pages|topic_pages|sitemap_urls|pages)\.jsonl(?:\.gz)?$")
+PAGE_FILE = re.compile(r"^(?:[\w-]+_pages|sitemap_urls|pages)\.jsonl(?:\.gz)?$")
 SIZE_BINS = [(0, 200), (200, 500), (500, 1000), (1000, 2000), (2000, 5000), (5000, 10000), (10000, None)]
 
 
@@ -58,9 +58,6 @@ def summary_for(path: Path) -> Path | None:
         found = sorted(d.glob("*_summary.json"))
         return found[0] if found else None
     stem = path.name.split(".")[0].removesuffix("_pages")
-    if stem == "topic":
-        found = sorted(d.glob("topic_summary_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-        return found[0] if found else None
     p = d / f"{stem}_summary.json"
     return p if p.exists() else None
 
@@ -107,7 +104,6 @@ _lock = threading.Lock()
 def _light(rec: dict, i: int) -> dict:
     url = rec.get("url") or ""
     text = rec.get("text") or ""
-    topic = rec.get("topic") if isinstance(rec.get("topic"), dict) else None
     dedup = rec.get("dedup") if isinstance(rec.get("dedup"), dict) else None
     return {
         "i": i,
@@ -122,8 +118,6 @@ def _light(rec: dict, i: int) -> dict:
         "lastmod": rec.get("lastmod"),
         "skip_reason": rec.get("skip_reason"),
         "hash": hashlib.sha1(" ".join(text.split()).encode()).hexdigest()[:16] if text else None,
-        "score": topic.get("score") if topic else None,
-        "on_topic": topic.get("on_topic") if topic else None,
         "dup": bool(dedup and (dedup.get("exact_duplicate_of") or dedup.get("near_duplicate_of")
                                or dedup.get("is_duplicate"))) if dedup else None,
         "n_links": rec.get("n_links"),
@@ -176,7 +170,6 @@ SORTS = {
     "line": lambda r: r["i"],
     "depth": lambda r: (r["depth"] is None, r["depth"] or 0, r["i"]),
     "chars": lambda r: -(r["chars"] or 0),
-    "score": lambda r: -(r["score"] or 0),
     "fetched": lambda r: r["fetched_at"] or "",
     "url": lambda r: r["url"],
 }
@@ -199,10 +192,6 @@ def browse(ds: str, q="", host="", depth="", status="", lang="", flag="", sort="
         if flag == "dup" and not r["dup"]:
             return False
         if flag == "empty" and (r["chars"] or 0) >= 200:
-            return False
-        if flag == "on_topic" and not r["on_topic"]:
-            return False
-        if flag == "off_topic" and r["on_topic"] is not False:
             return False
         if flag == "skipped" and not r["skip_reason"]:
             return False
@@ -237,7 +226,6 @@ def analysis(ds: str) -> dict:
     for h, n in dup_groups[:10]:
         urls = [r["url"] for r in rows if r["hash"] == h][:3]
         examples.append({"count": n, "urls": urls})
-    scores = [r["score"] for r in rows if r["score"] is not None]
     chars = [r["chars"] for r in rows if r["chars"] is not None]
     times = sorted(r["fetched_at"] for r in rows if r["fetched_at"])
     out = {
@@ -261,12 +249,6 @@ def analysis(ds: str) -> dict:
         "marked_duplicates": sum(1 for r in rows if r["dup"]),
         "skip_reasons": Counter(r["skip_reason"] for r in rows if r["skip_reason"]).most_common(),
     }
-    if scores:
-        top = max(scores) or 1
-        step = max(1, round(top / 10))
-        sc = Counter(int(s // step) * step for s in scores)
-        out["score_hist"] = sorted(sc.items())
-        out["on_topic"] = sum(1 for r in rows if r["on_topic"])
     path = resolve(ds)
     summ = summary_for(path)
     out["summary_file"] = str(summ.relative_to(CRAWLER)) if summ else None

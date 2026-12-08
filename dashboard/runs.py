@@ -27,19 +27,16 @@ from pathlib import Path
 from data import CRAWLER, OUTPUT, RUNS
 
 SEARCH_ENGINE = Path(os.environ.get("INFOSEEK_SEARCH_ENGINE", CRAWLER.parent / "search-engine"))
-TOPICS = CRAWLER / "topics"
 
 URLS = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[^\s,]*)?$")
 DOMAIN = re.compile(r"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
-TOPIC_FILE = re.compile(r"^[A-Za-z0-9_-]{1,60}\.ya?ml$")
 
-# spider -> {arg: kind}. kinds: urls (comma-separated), domains, flag (0/1), int, topic
+# spider -> {arg: kind}. kinds: urls (comma-separated), domains, flag (0/1), int
 SPIDERS = {
     "hust": {"start": "urls", "domains": "domains", "include_subdomains": "flag", "max_pages_per_host": "int"},
     "site_count": {"start": "urls", "domains": "domains", "include_subdomains": "flag", "max_depth": "int",
                    "max_pages_per_host": "int"},
     "sitemap_urls": {"site": "urls"},
-    "topic": {"config": "topic"},
 }
 LIMITS = {"pages": "CLOSESPIDER_PAGECOUNT", "minutes": "CLOSESPIDER_TIMEOUT"}
 
@@ -71,10 +68,6 @@ def _check(kind: str, value: str) -> str:
         if not value.isdigit() or int(value) > 10_000_000:
             raise ValueError(f"not a whole number: {value[:20]}")
         return value
-    if kind == "topic":
-        if not TOPIC_FILE.match(value) or not (TOPICS / value).is_file():
-            raise ValueError(f"no topic file topics/{value}")
-        return f"topics/{value}"
     raise ValueError(kind)
 
 
@@ -369,7 +362,7 @@ def promote_dataset(ds: str) -> dict:
     """Make any pages dataset (e.g. output/merged_pages.jsonl) the index input; the old input is kept as .prev."""
     from data import resolve
     src = resolve(ds)
-    if src.name.startswith(("sitemap_urls", "topic_pages", "site_count_pages")):
+    if src.name.startswith(("sitemap_urls", "site_count_pages")):
         raise RuntimeError("only hust pages (with page text) can feed the index")
     if src.resolve() == INDEX_INPUT.resolve():
         raise RuntimeError("that is already the index input")
@@ -486,56 +479,3 @@ def discover() -> dict:
         meta = {"id": rid, "kind": "discover", "spider": None, "args": {}, "limits": {}, "created": now()}
         _launch(meta, [sys.executable, "scripts/discover_subdomains.py"], CRAWLER)
         return meta
-
-
-# --------------------------------------------------------------------------- topics
-def list_topics() -> list[dict]:
-    out = []
-    for p in sorted(TOPICS.glob("*.y*ml")):
-        out.append({"name": p.name, "bytes": p.stat().st_size, "mtime": p.stat().st_mtime, **check_topic(p.read_text("utf-8"))})
-    return out
-
-
-def check_topic(text: str) -> dict:
-    """Parse a topic YAML the way the topic spider will. {"ok": bool, "error"|"summary"}."""
-    import tempfile
-
-    from ircrawler.topic import TopicConfig
-    try:
-        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-            f.write(text)
-        try:
-            cfg = TopicConfig.load(f.name)
-        finally:
-            os.unlink(f.name)
-        if not cfg.seeds or not cfg.keywords:
-            return {"ok": False, "error": "needs at least one seed and one keyword"}
-        bad = [u for u in cfg.seeds if not URLS.match(u)]
-        if bad:
-            return {"ok": False, "error": f"seed is not an http(s) URL: {bad[0]}"}
-        return {"ok": True, "summary": {"name": cfg.name, "seeds": len(cfg.seeds), "keywords": len(cfg.keywords),
-                                        "min_score": cfg.min_score, "max_depth": cfg.max_depth,
-                                        "domains": cfg.allowed_domains}}
-    except Exception as e:  # noqa: BLE001 - shown to the user
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:400]}
-
-
-def read_topic(name: str) -> str:
-    if not TOPIC_FILE.match(name or ""):
-        raise ValueError("bad topic file name")
-    return (TOPICS / name).read_text(encoding="utf-8")
-
-
-def save_topic(name: str, text: str) -> dict:
-    if not TOPIC_FILE.match(name or ""):
-        raise ValueError("file name: letters, digits, - and _, ending in .yaml")
-    if len(text) > 100_000:
-        raise ValueError("topic file too large")
-    res = check_topic(text)
-    if not res["ok"]:
-        return res
-    p = TOPICS / name
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
-    return res
