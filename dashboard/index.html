@@ -51,7 +51,6 @@
   .card { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); }
   .grid { display: grid; gap: 16px; }
   .g2 { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
-  .g3 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 16px; }
   .tile { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
   .tile .v { font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
@@ -204,7 +203,7 @@
       <select id="pgStatus" aria-label="Status"><option value="">Any status</option></select>
       <select id="pgLang" aria-label="Language"><option value="">Any language</option></select>
       <select id="pgFlag" aria-label="Filter">
-        <option value="">All pages</option><option value="empty">Short text (&lt;200 chars)</option><option value="dup">Marked duplicate</option>
+        <option value="">All pages</option><option value="empty">Short text (&lt;200 chars)</option>
         <option value="skipped">Sitemap: skipped</option>
       </select>
       <select id="pgSort" aria-label="Sort">
@@ -558,7 +557,7 @@ async function loadPages() {
       <td class="faint num">${p.i + 1}</td>
       <td><div class="ellip">${esc(p.title) || '<span class="faint">(no title)</span>'}</div><div class="ellip faint mono">${esc(p.url)}</div></td>
       <td class="muted">${esc(p.host)}</td><td class="num">${p.depth ?? "–"}</td><td class="num">${statusBadge(p.status)}</td>
-      <td class="num">${p.chars != null ? fmt(p.chars) : "–"}${p.dup ? ' <span class="badge warn">dup</span>' : ""}</td>
+      <td class="num">${p.chars != null ? fmt(p.chars) : "–"}</td>
       <td>${p.skip_reason ? `<span class="badge">${esc(p.skip_reason)}</span>` : `<span class="faint">${when(p.fetched_at || p.lastmod)}</span>`}</td></tr>`).join("")
     || `<tr><td colspan="7" class="empty">No page matches these filters.</td></tr>`;
   $("#pgInfo").textContent = r.total ? `${fmt(r.offset + 1)}–${fmt(Math.min(r.offset + 50, r.total))} of ${fmt(r.total)}` : "";
@@ -577,7 +576,6 @@ async function openPage(ds, i) {
     ["Language", esc(p.lang || meta.lang || "–")], p.publish_time?.value && ["Published", `${esc(p.publish_time.value)} <span class="faint">(${esc(p.publish_time.source)})</span>`],
     meta.description && ["Description", esc(meta.description)], meta.keywords?.length && ["Keywords", esc([].concat(meta.keywords).join(", "))],
     p.text_chars != null && ["Text", `${fmt(p.text_chars)} characters`],
-    p.dedup && (p.dedup.exact_duplicate_of || p.dedup.near_duplicate_of) && ["Duplicate of", esc(p.dedup.exact_duplicate_of || `${p.dedup.near_duplicate_of} (Jaccard ${p.dedup.near_duplicate_jaccard})`)],
   ].filter(Boolean);
   $("#dBody").innerHTML = `<h2>${esc(p.title) || "(no title)"}</h2><dl class="kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     ${p.h1?.length ? `<details><summary>Headings (${p.h1.length})</summary><ul>${p.h1.map(h => `<li>${esc(h)}</li>`).join("")}</ul></details>` : ""}

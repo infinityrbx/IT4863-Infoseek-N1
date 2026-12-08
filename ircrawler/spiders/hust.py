@@ -4,7 +4,7 @@
     python -m scrapy crawl hust -s JOBDIR=crawls/hust
 
 Start URLs: hust.edu.vn and every host in output/subdomain_seeds.txt, written by
-scripts/discover_subdomains.py from certificate logs, links in crawled pages, other URL lists
+scripts/discover_subdomains.py from certificate logs, links in crawled pages, earlier crawls
 and DNS lookups. There is no hand-written host list: run discovery first. Without the file the
 crawl starts from hust.edu.vn alone and reaches subdomains only through links.
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
-import os
 import re
 import threading
 import unicodedata
@@ -104,7 +103,6 @@ _lock = threading.Lock()
 def _light(rec: dict, i: int) -> dict:
     url = rec.get("url") or ""
     text = rec.get("text") or ""
-    dedup = rec.get("dedup") if isinstance(rec.get("dedup"), dict) else None
     return {
         "i": i,
         "url": url,
@@ -118,9 +116,6 @@ def _light(rec: dict, i: int) -> dict:
         "lastmod": rec.get("lastmod"),
         "skip_reason": rec.get("skip_reason"),
         "hash": hashlib.sha1(" ".join(text.split()).encode()).hexdigest()[:16] if text else None,
-        "dup": bool(dedup and (dedup.get("exact_duplicate_of") or dedup.get("near_duplicate_of")
-                               or dedup.get("is_duplicate"))) if dedup else None,
-        "n_links": rec.get("n_links"),
         "_search": fold(f"{rec.get('title') or ''} {url}"),
     }
 
@@ -189,7 +184,6 @@ def browse(ds: str, q="", host="", depth="", status="", lang="", flag="", sort="
             return False
         if lang and (r["lang"] or "") != lang:
             return False
-        if flag == "dup" and not r["dup"]:
             return False
         if flag == "empty" and (r["chars"] or 0) >= 200:
             return False
@@ -246,7 +240,6 @@ def analysis(ds: str) -> dict:
         "exact_duplicates": sum(n - 1 for _, n in dup_groups),
         "duplicate_groups": len(dup_groups),
         "duplicate_examples": examples,
-        "marked_duplicates": sum(1 for r in rows if r["dup"]),
         "skip_reasons": Counter(r["skip_reason"] for r in rows if r["skip_reason"]).most_common(),
     }
     path = resolve(ds)
