@@ -420,6 +420,40 @@ table(s, 0.5, 5.15, 9.0, [2.2, 3.4, 3.4], [
     ["MinHash + LSH (Jaccard ≥ 0,9)", "bản gần giống (khác ngày đăng, menu…)", "build_index.py, hiển thị trên dashboard"]],
       size=11.5, row_h=0.5, name="Bảng khử trùng", left_cols=(0, 1, 2))
 
+# ================================================================ 6b. MinHash + LSH
+s = content("Tìm trang gần trùng: MinHash + LSH", TAG[3], "Hai trang chỉ khác ngày đăng hay một dòng menu có phải là một?", notes=(
+    "[≈ 2 phút] Hai trang tin thường giống nhau gần hết, chỉ khác ngày đăng hoặc một dòng menu, nên SHA-1 không bắt được. "
+    "Bước 1: văn bản chính (đã chuyển chữ thường) được cắt thành các cụm 5 từ liên tiếp gọi là shingle; mỗi trang là một tập "
+    "shingle. Bước 2: độ giống nhau của hai trang là hệ số Jaccard, bằng số shingle chung chia cho tổng số shingle khác nhau "
+    "của cả hai. Ví dụ hai trang 100 shingle, chung 95: Jaccard = 95/105 ≈ 0,9. Bước 3: tính Jaccard trực tiếp cho mọi cặp "
+    "trong 44.306 trang là gần 1 tỉ cặp, quá chậm. MinHash tóm mỗi trang thành chữ ký 128 số: với mỗi hàm băm giữ giá trị băm "
+    "nhỏ nhất của các shingle. Tỉ lệ vị trí trùng nhau của hai chữ ký xấp xỉ Jaccard. Bước 4: LSH chia chữ ký thành các dải và "
+    "đưa vào các thùng; chỉ những trang rơi vào cùng thùng mới được đem so, và tham số được chọn để bắt các cặp có Jaccard "
+    "từ khoảng 0,9. Cuối cùng, một trang chỉ bị coi là gần trùng khi giống từ 0,9 và có cùng tiêu đề, để không gộp nhầm các "
+    "trang chỉ toàn menu. Trang dưới 300 ký tự bị bỏ qua hoàn toàn, trang dưới 100 từ không đưa vào bước gần trùng."))
+steps = [("① Shingle", "cắt văn bản thành\ncụm 5 từ liên tiếp"),
+         ("② Jaccard", "|A ∩ B| / |A ∪ B|\ngiữa hai tập shingle"),
+         ("③ MinHash", "chữ ký 128 số / trang,\nxấp xỉ Jaccard"),
+         ("④ LSH", "chia chữ ký vào thùng,\nchỉ so trang cùng thùng")]
+for k, (h_, d_) in enumerate(steps):
+    x = 0.5 + k * 2.3
+    box(s, x, 1.25, 2.05, 1.3, fill=TINT if k == 3 else PANEL, line=RED if k == 3 else None, name=f"Bước {k+1}")
+    text(s, x + 0.08, 1.31, 1.89, 1.18, [dict(text=h_, size=15, bold=True, color=RED, align=PP_ALIGN.CENTER, space_after=3),
+                                         dict(text=d_, size=12, align=PP_ALIGN.CENTER)], anchor=MSO_ANCHOR.MIDDLE)
+    if k < 3:
+        arrow(s, x + 2.07, 1.9, x + 2.28, 1.9, color=RED, width=2)
+card(s, 0.5, 2.8, 4.4, 2.75, "Ví dụ Jaccard", [
+    [N("Shingle của “đại học bách khoa hà nội”: "), B("“đại học bách khoa hà”"), N(", "), B("“học bách khoa hà nội”")],
+    "Hai trang tin, mỗi trang 100 shingle, chỉ khác dòng ngày đăng → chung 95",
+    [N("Jaccard = 95 / (100 + 100 − 95) = 95 / 105 ≈ "), B("0,90")]], size=15, name="Ví dụ")
+card(s, 5.1, 2.8, 4.4, 2.75, "Vì sao cần MinHash + LSH", [
+    [N("So từng cặp trong 44.306 trang: "), B("≈ 1 tỉ cặp")],
+    "MinHash: so 128 số thay vì cả tập shingle; tỉ lệ vị trí trùng ≈ Jaccard",
+    "LSH: chỉ so các trang rơi vào cùng thùng, gần như tuyến tính theo số trang"], size=15, name="Lý do")
+takeaway(s, 0.5, 5.75, 9.0, 1.15, [
+    [B("Gần trùng khi: "), N("Jaccard ≥ 0,9 và cùng tiêu đề (tránh gộp nhầm trang chỉ toàn menu).")],
+    [B("Bỏ qua: "), N("trang < 300 ký tự (cả hai bước), trang < 100 từ (bước gần trùng).")]], size=13.5)
+
 # ================================================================ 7. Nhiệm vụ 2: hệ thống tìm kiếm
 s = content("Nhiệm vụ 2: hệ thống tìm kiếm Infoseek", TAG[4], "Từ trang đã thu thập đến kết quả tìm kiếm", notes=(
     "[≈ 1 phút 30 giây] Dữ liệu từ các đợt thu thập được gộp, khử trùng lặp, tách từ tiếng Việt bằng pyvi rồi đánh chỉ "
