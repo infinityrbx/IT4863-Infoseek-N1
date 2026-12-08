@@ -243,7 +243,7 @@ def content(title, tag, question=None, notes=""):
 
 
 TAG = {1: "1 · TỔNG QUAN", 2: "2 · BÁO CÁO 23/11", 3: "3 · THU THẬP", 4: "4 · TÌM KIẾM",
-       5: "5 · ĐÁNH GIÁ", 6: "6 · DASHBOARD", 7: "7 · THAY ĐỔI 07–08/12", 8: "8 · KẾ HOẠCH"}
+       5: "5 · DASHBOARD", 6: "6 · THAY ĐỔI 07–08/12", 7: "7 · KẾ HOẠCH"}
 
 MEMBERS = ["Nguyễn Ngọc Tuấn · 20262434M", "Đỗ Tiến Dương · 20262449M", "Lattana Aphixay · 20262696M",
            "Nguyễn Tiến Luyện · 20262090M", "Chung Hoàng Minh · 20262231M"]
@@ -308,19 +308,19 @@ card(s, 0.5, 2.75, 2.95, 3.0, "Đã hoàn thành", [
     "Crawler tối ưu, tự tìm miền con",
     "Infoseek: tìm kiếm trên Elasticsearch, triển khai tại infoseek.lattana.me",
     "Bảng điều khiển crawler",
-    "Bộ đánh giá Chương 5"], name="Đã xong")
+    "Khử trùng lặp hai tầng (SHA-1, MinHash/LSH)"], name="Đã xong")
 card(s, 3.53, 2.75, 2.95, 3.0, "Thay đổi 07–08/12", [
     "Xếp hạng theo Chương 4: V1–V4",
-    "Thêm R-Precision",
+    "Tên tiếng Việt cho V1–V4",
     "Bảng chỉ mục và số trang trùng trên dashboard",
     "Bỏ crawler theo chủ đề, dọn mã"], fill=TINT, line=RED, name="Thay đổi")
 card(s, 6.56, 2.75, 2.95, 3.0, "Còn lại", [
     "Dựng lại chỉ mục (hiện ≈ 4.800 trang)",
-    "Chấm điểm và tính độ đo",
+    "Đánh giá kết quả (Chương 5)",
     "Nộp danh sách liên kết",
     "RSS, thu thập lại định kỳ"], name="Còn lại")
 takeaway(s, 0.5, 5.95, 9.0, 0.95, [
-    [B("Trọng tâm tuần tới: "), N("gộp dữ liệu, dựng lại chỉ mục, rồi chấm điểm để có bảng so sánh V1–V4.")]], size=14)
+    [B("Trọng tâm tuần tới: "), N("gộp dữ liệu và dựng lại chỉ mục, sau đó đánh giá kết quả V1–V4.")]], size=14)
 
 # ================================================================ 3. Nhắc lại báo cáo 23/11
 s = content("Nhắc lại báo cáo 23/11", TAG[2], "Thầy đã xem những gì ở lần báo cáo trước?", notes=(
@@ -361,7 +361,6 @@ table(s, 0.5, 0.95, 9.0, [1.6, 2.75, 4.65], [
     ["Khử trùng lặp", "chỉ giống hệt (URL, canonical, SHA-1)", "thêm gần trùng khi đánh chỉ mục: MinHash/LSH, Jaccard ≥ 0,9"],
     ["Dữ liệu", "23.020 trang (1 đợt)", "gộp 3 nguồn: đợt 23/11 (19.270 sau làm sạch), ts.hust.edu.vn (2.667), đợt mới trên máy chủ"],
     ["Tìm kiếm", "chưa có", "Infoseek: V1–V4 theo Chương 4, giao diện web, infoseek.lattana.me"],
-    ["Đánh giá", "chưa có", "30 truy vấn, pooling, chấm 0/1/2; P@10, R-Prec, MAP, nDCG@10, MRR"],
     ["Dashboard", "chưa có", "theo dõi, điều khiển, gộp dữ liệu, dựng lại chỉ mục, bảng trang trùng"]],
       size=11.5, row_h=0.6, name="Bảng so sánh", left_cols=(0, 1, 2), bold_cells=[(i, 0) for i in range(1, 10)])
 
@@ -475,37 +474,8 @@ text(s, 0.5, 5.35, 9.0, 0.3, [dict(text="Trọng số miền gᵢ mặc định 
                                         "(Ch04 mục 7).", size=11, italic=True, color=GREY)])
 takeaway(s, 0.5, 5.85, 9.0, 1.0, [[B("Mặc định: "), N("V4. Mốc so sánh (baseline): V1.")]], size=13)
 
-# ================================================================ 9. Đánh giá
-s = content("Đánh giá theo Chương 5", TAG[5], "Đo chất lượng tìm kiếm như thế nào?", notes=(
-    "[≈ 1 phút 30 giây] Bộ đánh giá gồm 30 truy vấn về tuyển sinh, chia 15 để huấn luyện trọng số và 15 để kiểm tra. "
-    "Nhóm gộp top kết quả của các cách xếp hạng (pooling), chấm mức liên quan 0, 1, 2 trên trang chấm điểm, rồi tính "
-    "P@10, R-Precision mới thêm ngày 08/12, MAP, nDCG@10 và MRR. Hai cách xếp hạng được so sánh bằng kiểm định ngẫu "
-    "nhiên hóa. Trọng số miền của V3 và V4 được học trên tập huấn luyện bằng cách tối đa nDCG@10. Hiện chưa có điểm vì "
-    "chỉ mục cần dựng lại trước khi chấm."))
-steps = [("30 truy vấn", "15 huấn luyện\n15 kiểm tra"), ("Pooling", "gộp top kết quả\ncủa V1–V4"),
-         ("Chấm điểm", "0 / 1 / 2\ntrên judge.html"), ("Độ đo", "trên 15 truy vấn\nkiểm tra"),
-         ("Kiểm định", "ngẫu nhiên hóa\n10.000 lần")]
-for k, (h_, d_) in enumerate(steps):
-    x = 0.5 + k * 1.84
-    box(s, x, 1.3, 1.62, 1.3, fill=PANEL, name=f"Bước đánh giá {k+1}")
-    text(s, x + 0.07, 1.36, 1.48, 1.18, [dict(text=h_, size=13, bold=True, color=RED, align=PP_ALIGN.CENTER, space_after=2),
-                                         dict(text=d_, size=10.5, align=PP_ALIGN.CENTER)], anchor=MSO_ANCHOR.MIDDLE)
-    if k < 4:
-        arrow(s, x + 1.64, 1.95, x + 1.82, 1.95, color=RED, width=2)
-table(s, 0.5, 2.85, 9.0, [1.6, 5.1, 2.3], [
-    ["Độ đo", "Ý nghĩa", "Trạng thái"],
-    ["P@10", "tỉ lệ trang liên quan trong 10 kết quả đầu", "có"],
-    ["R-Precision", "độ chính xác tại R, với R = số trang liên quan của truy vấn", "mới (08/12)"],
-    ["MAP", "trung bình độ chính xác trung bình trên các truy vấn", "có"],
-    ["nDCG@10", "có mức liên quan 0/1/2, gain 2^g − 1", "có; dùng để học trọng số"],
-    ["MRR", "nghịch đảo hạng của kết quả liên quan đầu tiên", "có"]],
-      size=11.5, row_h=0.44, name="Bảng độ đo", left_cols=(0, 1), hl_rows=(2,))
-takeaway(s, 0.5, 5.65, 9.0, 1.2, [
-    [B("Chưa có điểm: "), N("bộ công cụ đã xong, nhưng phải dựng lại chỉ mục đầy đủ rồi mới chấm, để bảng V1–V4 phản ánh dữ liệu cuối.")]],
-         size=13.5)
-
 # ================================================================ 10. Dashboard
-s = content("Bảng điều khiển crawler", TAG[6], "infoseek.lattana.me/crawler (có mật khẩu)", notes=(
+s = content("Bảng điều khiển crawler", TAG[5], "infoseek.lattana.me/crawler (có mật khẩu)", notes=(
     "[≈ 1 phút] Bảng điều khiển giúp cả nhóm dùng chung máy chủ: xem từng trang đã thu thập và biểu đồ phân tích, bắt đầu, "
     "tạm dừng, chạy tiếp các lần thu thập, tìm miền con, tải lên và gộp dữ liệu từ máy khác, rồi dựng lại chỉ mục. Ngày "
     "08/12 thêm bảng Chỉ mục tìm kiếm: số trang đọc vào, số trang được đánh chỉ mục, số bản giống hệt và gần trùng bị bỏ, "
@@ -527,15 +497,15 @@ takeaway(s, 0.5, 5.7, 9.0, 1.15, [
     [B("Bỏ (PR 16): "), N("tab Chủ đề và crawler theo chủ đề, vì đề tài chỉ cần thu thập toàn bộ hust.edu.vn.")]], size=13.5)
 
 # ================================================================ 11. Thay đổi 07–08/12
-s = content("Các thay đổi ngày 07–08/12", TAG[7], "Bảy pull request đã merge vào main", notes=(
+s = content("Các thay đổi ngày 07–08/12", TAG[6], "Bảy pull request đã merge vào main", notes=(
     "[≈ 1 phút 30 giây] Trong hai ngày gần đây nhóm merge bảy pull request. Quan trọng nhất là PR 15: xếp hạng theo "
-    "Chương 4 (V1–V4) và thêm R-Precision (Chương 5). PR 14 thêm bảng chỉ mục trên dashboard. Các PR 16 đến 19 dọn mã: bỏ crawler theo "
+    "Chương 4 (V1–V4). PR 14 thêm bảng chỉ mục trên dashboard. Các PR 16 đến 19 dọn mã: bỏ crawler theo "
     "chủ đề, không dùng danh sách URL của nhóm khác khi tìm miền con, xóa mã không dùng. PR 20 đổi tên các cách xếp hạng "
     "sang tiếng Việt trên giao diện."))
 table(s, 0.5, 1.2, 9.0, [0.7, 2.2, 6.1], [
     ["PR", "Phần", "Nội dung"],
     ["#14", "Dashboard", "Bảng Chỉ mục tìm kiếm: số trang trùng đã bỏ, số trang theo nguồn và theo miền con"],
-    ["#15", "Tìm kiếm", "Xếp hạng theo Chương 4: V1–V4; thêm R-Precision vào đánh giá"],
+    ["#15", "Tìm kiếm", "Xếp hạng theo Chương 4: V1–V4"],
     ["#16", "Crawler, dashboard", "Bỏ crawler theo chủ đề và tab Chủ đề"],
     ["#17", "Tìm miền con", "Bỏ tùy chọn --lists: không dùng danh sách URL của các nhóm khác"],
     ["#18", "Mã nguồn", "Xóa mã thừa của crawler theo chủ đề, cập nhật cây thư mục trong README"],
@@ -546,16 +516,16 @@ takeaway(s, 0.5, 5.9, 9.0, 0.95, [
     [B("Kết quả: "), N("hệ thống bám sát nội dung đã học, dữ liệu là của riêng nhóm, mã gọn hơn để bảo vệ.")]], size=13.5)
 
 # ================================================================ 12. Việc còn lại
-s = content("Việc còn lại và kế hoạch", TAG[8], notes=(
+s = content("Việc còn lại và kế hoạch", TAG[7], notes=(
     "[≈ 1 phút 30 giây] Việc cấp bách nhất là chỉ mục: ngày 06/12 chỉ mục chỉ còn khoảng 4.800 trang vì được dựng lại từ "
-    "đợt thu thập mới. Cần gộp đợt 23/11, dữ liệu ts và đợt mới rồi dựng lại để có từ 20.000 trang trở lên. Sau đó chấm "
-    "điểm và tính độ đo cho V1–V4. Danh sách liên kết cho repo chung của lớp đã được chuẩn bị nhưng chưa nộp; sẽ dựng lại "
+    "đợt thu thập mới. Cần gộp đợt 23/11, dữ liệu ts và đợt mới rồi dựng lại để có từ 20.000 trang trở lên. Sau đó đánh giá "
+    "kết quả theo Chương 5: chấm các kết quả đã gộp (pool) trên trang /judge, học trọng số miền, rồi báo cáo P@10, R-Precision, MAP, nDCG@10 và MRR cho V1–V4. Danh sách liên kết cho repo chung của lớp đã được chuẩn bị nhưng chưa nộp; sẽ dựng lại "
     "sau khi gộp xong. Các yêu cầu khác trong slide bài giảng như lấy tin qua RSS và thu thập lại 3 giờ một lần chưa làm."))
 table(s, 0.5, 1.0, 9.0, [0.5, 4.4, 2.6, 1.5], [
     ["#", "Việc", "Ghi chú", "Ưu tiên"],
     ["1", "Gộp 3 nguồn và dựng lại chỉ mục", "hiện ≈ 4.800 trang → mục tiêu ≥ 20.000", "cao"],
     ["2", "Chạy tiếp đợt thu thập trên máy chủ bằng mã mới", "đợt này bắt đầu trước bản tối ưu", "cao"],
-    ["3", "Chấm điểm, tính độ đo V1–V4, học trọng số miền", "chưa có điểm", "cao"],
+    ["3", "Đánh giá kết quả (Ch05): chấm pool trên /judge, học trọng số miền", "P@10, R-Prec, MAP, nDCG@10, MRR cho V1–V4", "cao"],
     ["4", "Nộp danh sách liên kết vào repo chung của lớp", "đã chuẩn bị 28.494 liên kết, chưa nộp", "cao"],
     ["5", "Lấy tin qua RSS của hust.edu.vn", "chưa làm", "trung bình"],
     ["6", "Thu thập lại 3 giờ/lần: cập nhật trang thay đổi, xóa trang mất", "theo lịch 23–29/12", "trung bình"],
@@ -563,7 +533,7 @@ table(s, 0.5, 1.0, 9.0, [0.5, 4.4, 2.6, 1.5], [
       size=12, row_h=0.56, name="Bảng việc còn lại", left_cols=(1, 2),
       color_cells={(i, 3): RED for i in range(1, 5)}, bold_cells=[(i, 3) for i in range(1, 5)])
 takeaway(s, 0.5, 5.75, 9.0, 1.1, [
-    [B("Thứ tự: "), N("dựng lại chỉ mục → chấm điểm → nộp danh sách liên kết (dựng lại sau khi gộp) → RSS và thu thập định kỳ.")]],
+    [B("Thứ tự: "), N("dựng lại chỉ mục → đánh giá kết quả → nộp danh sách liên kết (dựng lại sau khi gộp) → RSS và thu thập định kỳ.")]],
          size=13.5)
 
 # ================================================================ 13. Cảm ơn
