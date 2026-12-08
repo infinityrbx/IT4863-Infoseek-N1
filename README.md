@@ -86,13 +86,12 @@ Useful options for any spider:
 ## Nhiệm vụ 1: crawl hust.edu.vn and its subdomains
 
 ```bash
-python scripts/discover_subdomains.py --lists ../hust.edu.vn-2026/*.txt   # find subdomains first
+python scripts/discover_subdomains.py   # find subdomains first
 caffeinate -i python -m scrapy crawl hust -s JOBDIR=crawls/hust
 ```
 
 `scripts/discover_subdomains.py` finds `*.hust.edu.vn` hosts by itself: certificate transparency
-logs (crt.sh, certspotter), links in pages already crawled, `output/*_summary.json`, any URL lists
-given with `--lists`, and DNS lookups of common names. It probes each host once (DNS, then
+logs (crt.sh, certspotter), links in pages already crawled, `output/*_summary.json`, and DNS lookups of common names. It probes each host once (DNS, then
 `GET /`) and writes `output/subdomains.json` (every candidate with its verdict: live, login,
 redirect, error, unreachable, no_dns, excluded) and `output/subdomain_seeds.txt` (live hosts).
 The spider starts from hust.edu.vn and every host in that file. Re-run it before

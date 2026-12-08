@@ -1,7 +1,6 @@
 """Find hust.edu.vn subdomains instead of relying on a hand-written seed list.
 
     python scripts/discover_subdomains.py                                  # from the crawler folder
-    python scripts/discover_subdomains.py --lists ../hust.edu.vn-2026/*.txt # also read other groups' URL lists
     python scripts/discover_subdomains.py --no-dns-guess --no-ct           # offline sources only
 
 Sources (each host records which ones found it):
@@ -9,7 +8,6 @@ Sources (each host records which ones found it):
             HTTPS certificate ever issued for *.hust.edu.vn names its hosts
   links     hosts that crawled pages link to (search-engine/data/links.jsonl.gz, output/*.jsonl)
   crawl     hosts already in output/*_summary.json
-  lists     hostnames in any text files given with --lists
   dns       common names (www, tuyensinh, lib, ...) that resolve in DNS
 
 Then every host is probed once: DNS lookup, then GET https://host/ (http:// if that fails),
@@ -227,7 +225,6 @@ def probe(host: str, timeout: int) -> dict:
 # --------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--lists", nargs="*", default=[], help="text files with URLs or hostnames (other groups' lists)")
     ap.add_argument("--no-ct", action="store_true", help="skip certificate transparency logs")
     ap.add_argument("--no-dns-guess", action="store_true", help="skip guessing common names")
     ap.add_argument("--workers", type=int, default=8, help="hosts probed at the same time")
@@ -245,8 +242,6 @@ def main():
     print("1. collecting candidates")
     add("crawl", from_crawl())
     add("links", from_links())
-    if a.lists:
-        add("lists", from_text_files([p for pat in a.lists for p in glob.glob(pat)]))
     if not a.no_ct:
         add("ct", from_ct())
     if not a.no_dns_guess:
