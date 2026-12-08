@@ -35,7 +35,7 @@ def test_zone_weights_sum_to_one(monkeypatch, tmp_path):
 
 def test_lnc_query_is_sum_of_normalized_zone_cosines(monkeypatch):
     monkeypatch.setattr(common, "query_norms", lambda q, zones: {"title": 2.0, "content": 4.0})
-    monkeypatch.setattr(common, "collection_stats", lambda: {"pivot": {"title": 5.0, "content": 50.0}, "pr_max": 9.0})
+    monkeypatch.setattr(common, "collection_stats", lambda: {"pivot": {"title": 5.0, "content": 50.0}, "in_max": 9.0})
     run = {"sim": "lnc", "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75, "phrase": 0.1, "g": 0.2}
     q = common.build_query("điểm chuẩn", run, host="ts.hust.edu.vn")
     inner = q["script_score"]["query"]["bool"]
@@ -45,7 +45,8 @@ def test_lnc_query_is_sum_of_normalized_zone_cosines(monkeypatch):
     assert content["script_score"]["script"]["params"] == {"f": "cos_norm.content", "slope": 0.75, "piv": 50.0}
     assert phrase["constant_score"]["boost"] == 0.1
     assert inner["filter"] == [{"term": {"host": "ts.hust.edu.vn"}}]
-    assert q["script_score"]["script"]["params"] == {"w": 0.2, "pr_max": 9.0}   # net score g(d)
+    assert q["script_score"]["script"]["params"] == {"w": 0.2, "in_max": 9.0}   # net score g(d)
+    assert "inlinks" in q["script_score"]["script"]["source"]   # g(d) from in-links, not PageRank
 
 
 def test_hidden_r4_adds_pagerank_and_host_filter():

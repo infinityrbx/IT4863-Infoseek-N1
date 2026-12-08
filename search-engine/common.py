@@ -130,7 +130,7 @@ def runs(include_hidden: bool | None = None):
                "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75},
         "V3": {"desc": "Tính điểm theo miền có trọng số lnc.ltc, 5 miền + bộ phân tích truy vấn ưu tiên cụm từ (Chương 4, mục 6-7)",
                "sim": "lnc", "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"]},
-        "V4": {"desc": "V3 + điểm chất lượng tĩnh: net-score = sim(q, d) + w·g(d) (Chương 4, mục 5)", "sim": "lnc",
+        "V4": {"desc": "V3 + điểm chất lượng tĩnh theo số liên kết đến: net-score = sim(q, d) + w·g(d) (Chương 4, mục 5)", "sim": "lnc",
                "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"], "g": v["g"]},
     }
     if not include_hidden:
@@ -194,12 +194,12 @@ def _cached(key, fn, ttl=600):
 
 
 def collection_stats() -> dict:
-    """Per zone: pivot = average ||d|| over documents that have the zone; and the largest PageRank."""
+    """Per zone: pivot = average ||d|| over documents that have the zone; and the largest in-link count."""
     def fetch():
         aggs = {z: {"avg": {"field": f"cos_norm.{z}"}} for z in ZONES}
-        aggs["pr_max"] = {"max": {"field": "pagerank"}}
+        aggs["in_max"] = {"max": {"field": "inlinks"}}
         r = es("POST", f"/{INDEX}/_search", {"size": 0, "aggs": aggs})["aggregations"]
-        return {"pivot": {z: r[z]["value"] or 1.0 for z in ZONES}, "pr_max": r["pr_max"]["value"] or 1.0}
+        return {"pivot": {z: r[z]["value"] or 1.0 for z in ZONES}, "in_max": r["in_max"]["value"] or 1.0}
     return _cached("stats", fetch)
 
 
@@ -254,11 +254,13 @@ def build_lnc_query(q: str, run: dict, host: str | None = None) -> dict:
     if host:
         query["bool"]["filter"] = [{"term": {"host": host}}]
     if run.get("g"):
-        # net-score(d, q) = sim(q, d) + w * g(d), g(d) = log(1 + PageRank) / log(1 + max PageRank) in [0, 1]
+        # net-score(d, q) = sim(q, d) + w * g(d) (Ch04 s.5). The static quality g(d) is the page's
+        # in-link count (distinct indexed pages linking to it), log-scaled to [0, 1]:
+        # g(d) = log(1 + inlinks) / log(1 + max inlinks)
         query = {"script_score": {"query": query, "script": {
-            "source": "double pr = doc['pagerank'].size() == 0 ? 1.0 : doc['pagerank'].value;"
-                      " return _score + params.w * Math.log1p(pr) / Math.log1p(params.pr_max);",
-            "params": {"w": run["g"], "pr_max": collection_stats()["pr_max"]}}}}
+            "source": "double n = doc['inlinks'].size() == 0 ? 0 : doc['inlinks'].value;"
+                      " return _score + params.w * Math.log1p(n) / Math.log1p(params.in_max);",
+            "params": {"w": run["g"], "in_max": collection_stats()["in_max"]}}}}
     return query
 
 

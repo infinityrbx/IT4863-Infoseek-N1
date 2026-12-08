@@ -5,12 +5,13 @@
 
 Input:  <crawler>/output/hust_pages.jsonl(.gz)   page text from the hust spider
         data/links.jsonl.gz                       link graph, from links_from_cache.py
-Output: the "hust" index, and data/index_report.json (counts, duplicates, top PageRank pages)
+Output: the "hust" index, and data/index_report.json (counts, duplicates, most linked-to pages)
 
 Steps (each one is a report section):
   1. drop exact duplicates (same main text) and near duplicates (same title, MinHash Jaccard >= 0.9)
   2. collect anchor text of links pointing to each page (generic anchors like "Chi tiết" dropped)
-  3. PageRank over the link graph between indexed pages
+  3. in-link count per page: distinct indexed pages linking to it (V4's static quality g(d), Ch04 s.5).
+     PageRank (Ch11) is off; --pagerank computes it for the hidden runs R4/R5
   4. Vietnamese word segmentation with pyvi for the *_seg fields
   5. bulk index
   6. cosine norms ||d|| per zone for SMART lnc.ltc (Ch04), from Elasticsearch's own term vectors
@@ -115,7 +116,7 @@ def read_graph(path, keep, dup_of):
     edges, anchors = set(), collections.defaultdict(collections.Counter)
     anchor_targets = collections.defaultdict(set)
     if not os.path.exists(path):
-        print(f"  no {path}: run links_from_cache.py first; indexing without anchors and PageRank")
+        print(f"  no {path}: run links_from_cache.py first; indexing without anchors and in-links")
         return edges, anchors
     for line in gzip.open(path, "rt", encoding="utf-8"):
         rec = json.loads(line)
@@ -211,6 +212,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="index only the first N pages (trial)")
     ap.add_argument("--no-seg", action="store_true", help="skip pyvi word segmentation (faster)")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
+    ap.add_argument("--pagerank", action="store_true",
+                    help="also compute PageRank (Ch11), only used by the hidden runs R4/R5")
     ap.add_argument("--norms-only", action="store_true", help="only (re)compute the lnc cosine norms")
     args = ap.parse_args()
     t0 = time.time()
@@ -229,8 +232,12 @@ def main():
     edges, anchors = read_graph(args.links, keep_set, dup_of)
     inlinks = collections.Counter(t for _, t in edges)
     print(f"2. {len(edges)} links between indexed pages, anchor text for {len(anchors)} pages")
-    pr = pagerank(keep, edges) if edges else {k: 1.0 for k in keep}
-    print(f"3. PageRank done ({time.time() - t0:.0f}s so far)")
+    if args.pagerank and edges:
+        pr = pagerank(keep, edges)
+        print(f"3. in-link counts and PageRank done ({time.time() - t0:.0f}s so far)")
+    else:   # PageRank off: every page gets the mean value 1.0
+        pr = {k: 1.0 for k in keep}
+        print(f"3. in-link counts done; max {max(inlinks.values(), default=0)} pages link to one page")
 
     if args.no_seg:
         segs = [("", "")] * len(keep)
@@ -267,7 +274,7 @@ def main():
     cosine_norms()
     print(f"   done, {time.time() - t0:.0f}s total")
 
-    top = sorted(keep, key=lambda k: -pr[k])[:20]
+    top = sorted(keep, key=lambda k: -inlinks[k])[:20]
     os.makedirs(os.path.dirname(REPORT), exist_ok=True)
     json.dump({
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "input": os.path.basename(args.crawl),
@@ -276,8 +283,8 @@ def main():
         "links_between_indexed_pages": len(edges), "pages_with_anchor_text": len(anchors),
         "pages_by_host": collections.Counter(pages[k].get("host") for k in keep).most_common(),
         "pages_by_source": collections.Counter(pages[k].get("source") or "crawl" for k in keep).most_common(),
-        "top_pagerank": [{"url": pages[k]["url"], "title": pages[k].get("title"), "pagerank": round(pr[k], 2),
-                          "inlinks": inlinks[k]} for k in top],
+        "top_inlinks": [{"url": pages[k]["url"], "title": pages[k].get("title"), "inlinks": inlinks[k]}
+                        for k in top],
         "duplicates": [{"url": pages[k]["url"], "duplicate_of": pages[v]["url"], "kind": kind, "jaccard": score}
                        for k, (v, kind, score) in dup_of.items()],
     }, open(REPORT, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
