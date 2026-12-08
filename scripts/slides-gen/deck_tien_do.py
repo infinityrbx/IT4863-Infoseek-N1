@@ -296,11 +296,11 @@ else:
 # ================================================================ 2. Tóm tắt
 s = content("Tóm tắt tiến độ", TAG[1], "Từ báo cáo 23/11 đến nay nhóm đã làm được gì?", notes=(
     "[≈ 1 phút] Bốn con số phía trên tóm tắt phần đã làm: bộ thu thập tự tìm được 78 miền con, chạy 16 host song song; "
-    "chỉ mục đã đạt 20.584 trang ngày 04/12; và phần tìm kiếm dùng 4 cách xếp hạng thuộc Chương 4. "
+    "chỉ mục đã gộp 3 nguồn và có 44.306 trang từ 65 miền con (dựng lại ngày 08/12); và phần tìm kiếm dùng 4 cách xếp hạng thuộc Chương 4. "
     "Bên dưới là ba nhóm việc: đã xong, thay đổi trong hai ngày 07–08/12, và việc còn lại."))
 for k, (big, small) in enumerate([("78", "miền con tự phát hiện\n(23/11: 55 URL nhập tay)"),
                                   ("16", "host thu thập song song\n(23/11: 4 host)"),
-                                  ("20.584", "trang đã đánh chỉ mục\n(lần dựng 04/12)"),
+                                  ("44.306", "trang trong chỉ mục\n(gộp 3 nguồn, 08/12)"),
                                   ("V1–V4", "cách xếp hạng theo\nChương 4 (VSM)")]):
     stat_card(s, 0.5 + k * 2.28, 1.25, 2.12, 1.25, big, small, big_size=26 if k < 3 else 24, small_size=11.5,
               fill=TINT if k == 3 else PANEL, name=f"Số liệu {k+1}")
@@ -311,16 +311,16 @@ card(s, 0.5, 2.75, 2.95, 3.0, "Đã hoàn thành", [
     "Khử trùng lặp hai tầng (SHA-1, MinHash/LSH)"], name="Đã xong")
 card(s, 3.53, 2.75, 2.95, 3.0, "Thay đổi 07–08/12", [
     "Xếp hạng theo Chương 4: V1–V4",
+    "Gộp 3 nguồn, chỉ mục 44.306 trang",
     "Tên tiếng Việt cho V1–V4",
     "Bảng chỉ mục và số trang trùng trên dashboard",
     "Bỏ crawler theo chủ đề, dọn mã"], fill=TINT, line=RED, name="Thay đổi")
 card(s, 6.56, 2.75, 2.95, 3.0, "Còn lại", [
-    "Dựng lại chỉ mục (hiện ≈ 4.800 trang)",
     "Đánh giá kết quả (Chương 5)",
     "Nộp danh sách liên kết",
     "RSS, thu thập lại định kỳ"], name="Còn lại")
 takeaway(s, 0.5, 5.95, 9.0, 0.95, [
-    [B("Trọng tâm tuần tới: "), N("gộp dữ liệu và dựng lại chỉ mục, sau đó đánh giá kết quả V1–V4.")]], size=14)
+    [B("Trọng tâm tuần tới: "), N("đánh giá kết quả V1–V4 trên chỉ mục 44.306 trang vừa dựng lại.")]], size=14)
 
 # ================================================================ 3. Nhắc lại báo cáo 23/11
 s = content("Nhắc lại báo cáo 23/11", TAG[2], "Thầy đã xem những gì ở lần báo cáo trước?", notes=(
@@ -359,7 +359,7 @@ table(s, 0.5, 0.95, 9.0, [1.6, 2.75, 4.65], [
     ["Tốc độ", "4 host cùng lúc", "16 host cùng lúc, vẫn 1 yêu cầu / 2 giây mỗi host"],
     ["Lượt tải lãng phí", "≈ 1/4 số lượt tải", "bỏ lịch công tác, liên kết hỏng, mẫu URL không sinh trang mới, host chết"],
     ["Khử trùng lặp", "chỉ giống hệt (URL, canonical, SHA-1)", "thêm gần trùng khi đánh chỉ mục: MinHash/LSH, Jaccard ≥ 0,9"],
-    ["Dữ liệu", "23.020 trang (1 đợt)", "gộp 3 nguồn: đợt 23/11 (19.270 sau làm sạch), ts.hust.edu.vn (2.667), đợt mới trên máy chủ"],
+    ["Dữ liệu", "23.020 trang (1 đợt)", "44.306 trang, 65 miền con sau gộp và khử trùng: đợt máy chủ 41.529, đợt 23/11 thêm 1.662, ts.hust.edu.vn 1.115"],
     ["Tìm kiếm", "chưa có", "Infoseek: V1–V4 theo Chương 4, giao diện web, infoseek.lattana.me"],
     ["Dashboard", "chưa có", "theo dõi, điều khiển, gộp dữ liệu, dựng lại chỉ mục, bảng trang trùng"]],
       size=11.5, row_h=0.6, name="Bảng so sánh", left_cols=(0, 1, 2), bold_cells=[(i, 0) for i in range(1, 10)])
@@ -478,17 +478,16 @@ takeaway(s, 0.5, 5.85, 9.0, 1.0, [[B("Mặc định: "), N("V4. Mốc so sánh (
 s = content("Hạ tầng triển khai: máy chủ infinity-server", "4 · TRIỂN KHAI",
             "Hệ thống đang chạy trên phần cứng nào?", notes=(
     "[≈ 1 phút] Toàn bộ hệ thống chạy trên một máy chủ tự dựng của nhóm: một laptop Acer Predator G3-571 cài Debian 13. "
-    "CPU Intel Core i5-7300HQ 4 nhân, 16 GB RAM, ổ 110 GB. Trên đó chạy Elasticsearch 8.15 trong Docker với heap 1 GB, "
+    "CPU Intel Core i5-7300HQ 4 nhân, 16 GB RAM, một SSD SATA 128 GB làm ổ hệ thống và một HDD SATA 500 GB. Trên đó chạy Elasticsearch 8.15 trong Docker với heap 1 GB, "
     "giao diện tìm kiếm infoseek-web, bảng điều khiển crawler, Caddy làm reverse proxy HTTPS cho infoseek.lattana.me, và "
-    "một GitHub Actions runner để tự triển khai khi merge vào main. Máy đang dùng khoảng 6,5 GB RAM. Ổ đĩa đã dùng khoảng "
-    "3/4, nên dữ liệu thu thập và chỉ mục cần được dọn định kỳ."))
+    "một GitHub Actions runner để tự triển khai khi merge vào main."))
 table(s, 0.5, 1.2, 4.6, [1.35, 3.25], [
     ["Thành phần", "Thông số"],
     ["Máy", "Laptop Acer Predator G3-571"],
     ["CPU", "Intel Core i5-7300HQ, 4 nhân, tối đa 3,5 GHz"],
-    ["RAM", "16 GB (15,5 GiB), swap 6 GB"],
-    ["Ổ đĩa", "110 GB ext4, đã dùng ≈ 81 GB (74–78%)"],
-    ["GPU", "GTX 1060 Mobile (không dùng)"],
+    ["RAM", "16 GB, swap 6 GB"],
+    ["Ổ SSD", "128 GB SSD SATA (Kingston), ổ hệ thống"],
+    ["Ổ HDD", "500 GB HDD SATA 5.400 vòng/phút (HGST)"],
     ["Hệ điều hành", "Debian 13 (trixie), kernel 6.12"],
     ["Hoạt động", "chạy liên tục 26 ngày"]],
       size=13, row_h=0.6, name="Bảng phần cứng", left_cols=(0, 1), bold_cells=[(i, 0) for i in range(1, 8)])
@@ -499,7 +498,7 @@ card(s, 5.3, 1.2, 4.2, 4.8, "Dịch vụ đang chạy", [
     [B("Caddy"), N(": reverse proxy HTTPS, mật khẩu cho /crawler và /judge")],
     [B("GitHub Actions runner"), N(": tự triển khai khi merge vào main")]], size=14.5, name="Dịch vụ")
 takeaway(s, 0.5, 6.15, 9.0, 0.75, [
-    [B("Đang dùng ≈ 6,5 / 15,5 GiB RAM. "), N("Ổ đĩa còn ≈ 23 GB: cần dọn dữ liệu thu thập cũ trước các đợt tiếp theo.")]],
+    [B("Một máy tự vận hành: "), N("thu thập, đánh chỉ mục và phục vụ tìm kiếm tại infoseek.lattana.me.")]],
          size=13)
 
 # ================================================================ 10. Dashboard
@@ -545,23 +544,21 @@ takeaway(s, 0.5, 5.9, 9.0, 0.95, [
 
 # ================================================================ 12. Việc còn lại
 s = content("Việc còn lại và kế hoạch", TAG[7], notes=(
-    "[≈ 1 phút 30 giây] Việc cấp bách nhất là chỉ mục: ngày 06/12 chỉ mục chỉ còn khoảng 4.800 trang vì được dựng lại từ "
-    "đợt thu thập mới. Cần gộp đợt 23/11, dữ liệu ts và đợt mới rồi dựng lại để có từ 20.000 trang trở lên. Sau đó đánh giá "
+    "[≈ 1 phút 30 giây] Chỉ mục đã được gộp từ 3 nguồn và dựng lại ngày 08/12 với 44.306 trang. Việc tiếp theo là đánh giá "
     "kết quả theo Chương 5: chấm các kết quả đã gộp (pool) trên trang /judge, học trọng số miền, rồi báo cáo P@10, R-Precision, MAP, nDCG@10 và MRR cho V1–V4. Danh sách liên kết cho repo chung của lớp đã được chuẩn bị nhưng chưa nộp; sẽ dựng lại "
-    "sau khi gộp xong. Các yêu cầu khác trong slide bài giảng như lấy tin qua RSS và thu thập lại 3 giờ một lần chưa làm."))
+    "từ dữ liệu đã gộp rồi nộp. Các yêu cầu khác trong slide bài giảng như lấy tin qua RSS và thu thập lại 3 giờ một lần chưa làm."))
 table(s, 0.5, 1.0, 9.0, [0.5, 4.4, 2.6, 1.5], [
     ["#", "Việc", "Ghi chú", "Ưu tiên"],
-    ["1", "Gộp 3 nguồn và dựng lại chỉ mục", "hiện ≈ 4.800 trang → mục tiêu ≥ 20.000", "cao"],
-    ["2", "Chạy tiếp đợt thu thập trên máy chủ bằng mã mới", "đợt này bắt đầu trước bản tối ưu", "cao"],
-    ["3", "Đánh giá kết quả (Ch05): chấm pool trên /judge, học trọng số miền", "P@10, R-Prec, MAP, nDCG@10, MRR cho V1–V4", "cao"],
-    ["4", "Nộp danh sách liên kết vào repo chung của lớp", "đã chuẩn bị 28.494 liên kết, chưa nộp", "cao"],
-    ["5", "Lấy tin qua RSS của hust.edu.vn", "chưa làm", "trung bình"],
-    ["6", "Thu thập lại 3 giờ/lần: cập nhật trang thay đổi, xóa trang mất", "theo lịch 23–29/12", "trung bình"],
-    ["7", "Slide, báo cáo PDF, demo trực tiếp", "buổi bảo vệ 12/01", "—"]],
-      size=12, row_h=0.56, name="Bảng việc còn lại", left_cols=(1, 2),
-      color_cells={(i, 3): RED for i in range(1, 5)}, bold_cells=[(i, 3) for i in range(1, 5)])
+    ["1", "Đánh giá kết quả (Ch05): chấm pool trên /judge, học trọng số miền", "P@10, R-Prec, MAP, nDCG@10, MRR cho V1–V4", "cao"],
+    ["2", "Nộp danh sách liên kết vào repo chung của lớp", "dựng lại từ dữ liệu đã gộp rồi nộp", "cao"],
+    ["3", "Chạy tiếp đợt thu thập trên máy chủ bằng mã mới", "đợt này bắt đầu trước bản tối ưu", "cao"],
+    ["4", "Lấy tin qua RSS của hust.edu.vn", "chưa làm", "trung bình"],
+    ["5", "Thu thập lại 3 giờ/lần: cập nhật trang thay đổi, xóa trang mất", "theo lịch 23–29/12", "trung bình"],
+    ["6", "Slide, báo cáo PDF, demo trực tiếp", "buổi bảo vệ 12/01", "—"]],
+      size=12, row_h=0.62, name="Bảng việc còn lại", left_cols=(1, 2),
+      color_cells={(i, 3): RED for i in range(1, 4)}, bold_cells=[(i, 3) for i in range(1, 4)])
 takeaway(s, 0.5, 5.75, 9.0, 1.1, [
-    [B("Thứ tự: "), N("dựng lại chỉ mục → đánh giá kết quả → nộp danh sách liên kết (dựng lại sau khi gộp) → RSS và thu thập định kỳ.")]],
+    [B("Thứ tự: "), N("đánh giá kết quả → nộp danh sách liên kết → RSS và thu thập định kỳ.")]],
          size=13.5)
 
 # ================================================================ 13. Cảm ơn
