@@ -5,7 +5,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ircrawler.dedup import DuplicateDetector, hamming, simhash  # noqa: E402
 from ircrawler.filters import skip_reason_for_url  # noqa: E402
 from ircrawler.urlnorm import in_domain, normalize_url, page_key  # noqa: E402
 
@@ -46,16 +45,3 @@ def test_skip_rules():
     assert s("https://hust.edu.vn/vi/news/hoat-dong-chung/page-2") == "pagination"   # NukeViet
     assert s("https://hust.edu.vn/?p=123") is None          # WordPress post id
     assert s("https://hust.edu.vn/tin-tuc/bai-viet-1") is None
-
-
-def test_dedup():
-    base = " ".join(f"từ{i}" for i in range(300))
-    d = DuplicateDetector(threshold=0.8)
-    assert d.check("u1", base)["exact_duplicate_of"] is None
-    assert d.check("u2", base.upper())["exact_duplicate_of"] == "u1"
-    near = base + " thêm vài từ cuối trang"
-    assert d.check("u3", near)["near_duplicate_of"] == "u1"
-    other = " ".join(f"khác{i}" for i in range(300))
-    r = d.check("u4", other)
-    assert r["exact_duplicate_of"] is None and r["near_duplicate_of"] is None
-    assert hamming(simhash(base), simhash(near)) < hamming(simhash(base), simhash(other))

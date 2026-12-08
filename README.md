@@ -269,7 +269,7 @@ Together with the sitemap comparison, this gives you the number, how you got it,
   4. trafilatura's date guess
   5. a date in the URL (`/2024/05/12/`, `-20240512`)
   6. a `dd/mm/yyyy` date near the top of the page
-- **Duplicates.** The crawl skips a page whose visible text is identical to one already saved (`duplicate_content`). Near duplicates are removed when the search index is built (`search-engine/build_index.py`, MinHash Jaccard ≥ 0.9 and the same title). `ircrawler/dedup.py` keeps the content hash, MinHash LSH and SimHash helpers for experiments.
+- **Duplicates.** The crawl skips a page whose visible text is identical to one already saved (`duplicate_content`). Near duplicates are removed when the search index is built (`search-engine/build_index.py`, MinHash Jaccard ≥ 0.9 and the same title).
 
 ## Project layout
 
@@ -282,7 +282,6 @@ crawler/
 │   ├── urlnorm.py           URL normalization + domain checks
 │   ├── filters.py           skip rules (file types, login, search, pagination, errors)
 │   ├── extract.py           links, meta, title/h1, trafilatura text, publish time
-│   ├── dedup.py             content hash, MinHash LSH, SimHash
 │   ├── crawlstate.py        crawl state shared between machines (-a state=..., -a shard=...)
 │   ├── middlewares.py       backs off on 429 Too Many Requests
 │   ├── guard.py             skips low-yield URL patterns and hosts that keep failing
