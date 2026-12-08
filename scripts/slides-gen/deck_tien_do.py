@@ -424,11 +424,11 @@ table(s, 0.5, 5.15, 9.0, [2.2, 3.4, 3.4], [
 s = content("Nhiệm vụ 2: hệ thống tìm kiếm Infoseek", TAG[4], "Từ trang đã thu thập đến kết quả tìm kiếm", notes=(
     "[≈ 1 phút 30 giây] Dữ liệu từ các đợt thu thập được gộp, khử trùng lặp, tách từ tiếng Việt bằng pyvi rồi đánh chỉ "
     "mục vào Elasticsearch. Mỗi trang có 5 miền: tiêu đề, h1, mô tả, anchor text của các liên kết trỏ đến và nội dung. "
-    "PageRank được tính trên đồ thị liên kết để làm điểm chất lượng tĩnh g(d). Giao diện web có gợi ý khi gõ, snippet có "
+    "Số liên kết trỏ đến mỗi trang được đếm từ đồ thị liên kết để làm điểm chất lượng tĩnh g(d). Giao diện web có gợi ý khi gõ, snippet có "
     "tô sáng, ngày đăng, lọc theo miền con và so sánh hai cách xếp hạng cạnh nhau. Hệ thống chạy trên máy chủ và tự triển "
     "khai lại khi merge vào nhánh main."))
 steps = [("Dữ liệu thu thập", "3 nguồn, JSON lines"), ("Gộp + khử trùng", "SHA-1, MinHash/LSH"),
-         ("Tiền xử lý", "tách từ pyvi,\nPageRank, anchor"), ("Elasticsearch", "5 miền, lnc.ltc\n(scripted similarity)"),
+         ("Tiền xử lý", "tách từ pyvi,\nanchor, số liên kết đến"), ("Elasticsearch", "5 miền, lnc.ltc\n(scripted similarity)"),
          ("Giao diện web", "infoseek.lattana.me")]
 for k, (h_, d_) in enumerate(steps):
     x = 0.5 + k * 1.84
@@ -441,7 +441,7 @@ card(s, 0.5, 2.95, 4.4, 2.75, "Chỉ mục", [
     "5 miền: title, h1, description, anchor, content",
     "Bộ phân tích tiếng Việt: lowercase, asciifolding giữ bản gốc → tìm có dấu và không dấu",
     "Lưu ||d|| từng miền khi đánh chỉ mục cho chuẩn hóa cosine",
-    "PageRank làm điểm chất lượng tĩnh g(d)"], name="Chỉ mục")
+    "Số liên kết đến làm điểm chất lượng tĩnh g(d)"], name="Chỉ mục")
 card(s, 5.1, 2.95, 4.4, 2.75, "Giao diện", [
     "Gợi ý tiêu đề khi gõ",
     "Snippet tô sáng, ngày đăng, đường dẫn trang",
@@ -457,14 +457,14 @@ s = content("Xếp hạng theo Chương 4", TAG[4], "Bốn cách xếp hạng V1
     "cosine theo sơ đồ SMART lnc.ltc trên tiêu đề và nội dung: tài liệu dùng 1 + log tf, không idf, chuẩn hóa cosine; truy "
     "vấn dùng 1 + log tf nhân idf, chuẩn hóa cosine. V2 thêm chuẩn hóa độ dài có điểm xoay với độ dốc 0,75. V3 tính điểm "
     "theo miền có trọng số trên 5 miền, tổng trọng số bằng 1, cộng thêm điểm cho truy vấn khớp nguyên cụm từ. V4 cộng "
-    "điểm chất lượng tĩnh g(d), ở đây là PageRank chuẩn hóa: net-score = sim(q,d) + w·g(d). Mặc định là V4, "
+    "điểm chất lượng tĩnh g(d), ở đây tính theo số liên kết đến: g(d) = log(1 + số liên kết đến) / log(1 + số lớn nhất), net-score = sim(q,d) + w·g(d). Mặc định là V4, "
     "mốc so sánh là V1."))
 table(s, 0.5, 1.2, 9.0, [0.6, 3.6, 3.3, 1.5], [
     ["", "Kỹ thuật", "Công thức / tham số", "Mục Ch04"],
     ["V1", "Cosine SMART lnc.ltc, tiêu đề + nội dung", "d: 1+log tf, cosine · q: (1+log tf)·log(N/df), cosine", "mục 3"],
     ["V2", "V1 + chuẩn hóa độ dài có điểm xoay", "pivot = ||d|| trung bình, độ dốc s = 0,75", "mục 3"],
     ["V3", "Tính điểm theo miền có trọng số, 5 miền + ưu tiên cụm từ", "RSV = Σ gᵢ·sᵢ(d,q), Σ gᵢ = 1; thưởng cụm từ 0,1", "mục 6–7"],
-    ["V4", "V3 + điểm chất lượng tĩnh g(d)", "net-score = sim(q,d) + w·g(d), w = 0,2; g = PageRank", "mục 5"]],
+    ["V4", "V3 + điểm chất lượng tĩnh g(d) theo số liên kết đến", "net-score = sim(q,d) + w·g(d), w = 0,2; g(d) = log(1+in)/log(1+in_max)", "mục 5"]],
       size=11.5, row_h=0.62, name="Bảng V1-V4", left_cols=(1, 2), hl_rows=(4,),
       bold_cells=[(i, 0) for i in range(1, 5)])
 table(s, 0.5, 4.5, 9.0, [1.8] * 5, [
