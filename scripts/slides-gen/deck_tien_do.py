@@ -474,6 +474,34 @@ text(s, 0.5, 5.35, 9.0, 0.3, [dict(text="Trọng số miền gᵢ mặc định 
                                         "(Ch04 mục 7).", size=11, italic=True, color=GREY)])
 takeaway(s, 0.5, 5.85, 9.0, 1.0, [[B("Mặc định: "), N("V4. Mốc so sánh (baseline): V1.")]], size=13)
 
+# ================================================================ 9. Hạ tầng
+s = content("Hạ tầng triển khai: máy chủ infinity-server", "4 · TRIỂN KHAI",
+            "Hệ thống đang chạy trên phần cứng nào?", notes=(
+    "[≈ 1 phút] Toàn bộ hệ thống chạy trên một máy chủ tự dựng của nhóm: một laptop Acer Predator G3-571 cài Debian 13. "
+    "CPU Intel Core i5-7300HQ 4 nhân, 16 GB RAM, ổ 110 GB. Trên đó chạy Elasticsearch 8.15 trong Docker với heap 1 GB, "
+    "giao diện tìm kiếm infoseek-web, bảng điều khiển crawler, Caddy làm reverse proxy HTTPS cho infoseek.lattana.me, và "
+    "một GitHub Actions runner để tự triển khai khi merge vào main. Máy đang dùng khoảng 6,5 GB RAM. Ổ đĩa đã dùng khoảng "
+    "3/4, nên dữ liệu thu thập và chỉ mục cần được dọn định kỳ."))
+table(s, 0.5, 1.2, 4.6, [1.35, 3.25], [
+    ["Thành phần", "Thông số"],
+    ["Máy", "Laptop Acer Predator G3-571"],
+    ["CPU", "Intel Core i5-7300HQ, 4 nhân, tối đa 3,5 GHz"],
+    ["RAM", "16 GB (15,5 GiB), swap 6 GB"],
+    ["Ổ đĩa", "110 GB ext4, đã dùng ≈ 81 GB (74–78%)"],
+    ["GPU", "GTX 1060 Mobile (không dùng)"],
+    ["Hệ điều hành", "Debian 13 (trixie), kernel 6.12"],
+    ["Hoạt động", "chạy liên tục 26 ngày"]],
+      size=13, row_h=0.6, name="Bảng phần cứng", left_cols=(0, 1), bold_cells=[(i, 0) for i in range(1, 8)])
+card(s, 5.3, 1.2, 4.2, 4.8, "Dịch vụ đang chạy", [
+    [B("Elasticsearch 8.15"), N(" (Docker, heap 1 GB): chỉ mục tìm kiếm")],
+    [B("infoseek-web"), N(": giao diện và API tìm kiếm")],
+    [B("infoseek-crawler"), N(": bảng điều khiển, chạy các đợt thu thập")],
+    [B("Caddy"), N(": reverse proxy HTTPS, mật khẩu cho /crawler và /judge")],
+    [B("GitHub Actions runner"), N(": tự triển khai khi merge vào main")]], size=14.5, name="Dịch vụ")
+takeaway(s, 0.5, 6.15, 9.0, 0.75, [
+    [B("Đang dùng ≈ 6,5 / 15,5 GiB RAM. "), N("Ổ đĩa còn ≈ 23 GB: cần dọn dữ liệu thu thập cũ trước các đợt tiếp theo.")]],
+         size=13)
+
 # ================================================================ 10. Dashboard
 s = content("Bảng điều khiển crawler", TAG[5], "infoseek.lattana.me/crawler (có mật khẩu)", notes=(
     "[≈ 1 phút] Bảng điều khiển giúp cả nhóm dùng chung máy chủ: xem từng trang đã thu thập và biểu đồ phân tích, bắt đầu, "
