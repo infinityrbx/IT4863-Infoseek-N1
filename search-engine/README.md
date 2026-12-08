@@ -1,14 +1,14 @@
 # Infoseek: HUST search engine (IT4863 group project)
 
-Search over the `hust` crawl (hust.edu.vn + subdomains), with five ranking runs from the course and an evaluation kit. It builds on the crawler (the repository root, or `../crawler` when the folders sit side by side) and `../search-es` (Task 2, the VSM search over col0).
+Search over the `hust` crawl (hust.edu.vn + subdomains), with ranking runs from lecture chapter 4 (vector space model) and an evaluation kit from chapter 5. It builds on the crawler (the repository root, or `../crawler` when the folders sit side by side) and `../search-es` (Task 2, the VSM search over col0).
 
 Live at https://infoseek.lattana.me. Every push to `main` is tested and deployed there automatically, see [`deploy/README.md`](../deploy/README.md).
 
 | Step | Script | Course |
 |---|---|---|
 | Link graph with anchor text, rebuilt from the crawl cache | `links_from_cache.py` | Ch09, Ch10 |
-| Index: zones, inlink anchors, duplicates, PageRank, word segmentation | `build_index.py` | Ch02, Ch03, Ch11 |
-| Ranking runs R1 to R5, CLI and web UI | `common.py`, `search.py`, `ui.html` | Ch04, Ch06, Ch07 |
+| Index: zones, inlink anchors, duplicates, PageRank, word segmentation, lnc cosine norms | `build_index.py` | Ch02, Ch03, Ch04, Ch11 |
+| Ranking runs V1 to V4, CLI and web UI | `common.py`, `search.py`, `ui.html` | Ch04 |
 | Pooling, judging, metrics, significance, fitted weights | `evaluate.py`, `judge.html` | Ch04 s.7, Ch05 |
 
 ## Setup
@@ -42,8 +42,8 @@ Measured on the 23,020-page crawl: 1,724 exact and 711 near duplicates dropped, 
 ## Search
 
 ```bash
-python3 search.py "điểm chuẩn 2025"            # run R4, top 10
-python3 search.py "hoc phi" --run R1 -k 5       # any run, accents optional
+python3 search.py "điểm chuẩn 2025"            # run V4, top 10
+python3 search.py "hoc phi" --run V1 -k 5       # any run, accents optional
 python3 search.py "hoc phi" --host ts.hust.edu.vn
 python3 search.py "xét tuyển tài năng" --compare   # top 5 of every run side by side
 python3 search.py serve                          # http://localhost:8000
@@ -53,17 +53,29 @@ python3 search.py serve                          # http://localhost:8000
 
 ## The ranking runs
 
-All runs OR the query words and add a phrase bonus, so "tuyển sinh" ranks above pages that only contain "sinh".
+For now the engine only uses methods from chapters 4 and 5 of the lectures. Every visible run is the
+vector space model with SMART **lnc.ltc** weights (Ch04 s.3): a page's term weight is 1 + log10(tf),
+the query's is idf = log10(N/df), both vectors are cosine-normalized and the score is their dot
+product. Each zone (title, h1, description, inlink anchors, body) is its own vector space; the
+page's ||d|| per zone is computed at index time from Elasticsearch's own term vectors
+(`cos_norm.<zone>`), ||q|| per query from the same df, so the score is exactly the slides' cosine.
+Words are folded to their unaccented form for this ("học" and "hoc" are one dimension).
 
 | Run | What changes | Course |
 |---|---|---|
-| R1 | VSM: scripted TF-IDF (sqrt tf, smoothed idf, 1/sqrt(len)), title x2. Same as search-es | Ch04 |
-| R2 | BM25 (ES default k1 = 1.2, b = 0.75), title x2 | Ch07 |
-| R3 | BM25 summed over five zones (title, h1, description, inlink anchors, content) with weights, plus pyvi-segmented fields | Ch04 s.7, Ch02 |
-| R4 | R3 + w · log10(1 + PageRank), the static quality score g(d) | Ch04 s.5, Ch11 |
-| R5 | R4 + pseudo-relevance feedback: pages similar to the first-pass top 5 get a bonus | Ch06 |
+| V1 | lnc.ltc cosine on title (g = 0.3) and body (0.7) | Ch04 s.3 |
+| V2 | V1 with pivoted length normalization: ||d|| is replaced by slope · ||d|| + (1 − slope) · pivot, pivot = average ||d|| of the zone, slope 0.75 | Ch04 s.3 |
+| V3 | Weighted zone scoring RSV = Σ g_i · cos_i over five zones (g_i sum to 1), pivoted, plus the query parser's phrase-first step: pages containing the whole query as a phrase get a fixed bonus | Ch04 s.6–7 |
+| V4 (default) | V3 + static quality: net-score(d, q) = sim(q, d) + w · g(d), with g(d) = log(1 + PageRank) / log(1 + max PageRank) in [0, 1] | Ch04 s.5 |
 
-The zone weights and w come from `weights.json` once you run `evaluate.py fit`. Before that, R3 to R5 use title 3, h1 2, description 1.5, anchor 1.5, content 1 and w = 1. To try another idea, add an entry to `runs()` in `common.py`; the CLI, UI and evaluation pick it up.
+V3/V4's zone weights, slope, phrase bonus and w come from `weights.json` once you run
+`evaluate.py fit`; before that they are title 0.3, h1 0.15, description 0.1, anchor 0.15,
+body 0.3, slope 0.75, phrase 0.1 and w = 0.2.
+
+**Hidden runs.** The earlier runs R1–R5 (scripted TF-IDF, BM25 from Ch07, PageRank, pseudo-relevance
+feedback from Ch06) are still in `hidden_runs()` in `common.py`, so they can come back later. Set
+`INFOSEEK_ALL_RUNS=1` to list them in the CLI, the web UI and `evaluate.py`; `evaluate.py fit-bm25`
+fits R3/R4. To try another idea, add an entry to `runs()`.
 
 ## Evaluate
 
@@ -72,16 +84,16 @@ The zone weights and w come from `weights.json` once you run `evaluate.py fit`. 
 ```bash
 python3 evaluate.py pool       # union of every run's top 10 -> eval/pool.json (about 500 pages)
 python3 search.py serve        # judge at http://localhost:8000/judge: keys 0 / 1 / 2, j / k to move
-python3 evaluate.py fit        # fit zone weights + PageRank weight on the train queries -> weights.json
+python3 evaluate.py fit        # fit V3/V4: zone weights, pivot slope, phrase bonus, g(d) weight -> weights.json
 python3 evaluate.py pool       # the fitted runs may rank new pages: judge those too
-python3 evaluate.py eval       # P@10, MAP, nDCG@10, MRR on the test queries -> eval/results.md
+python3 evaluate.py eval       # P@10, R-Prec, MAP, nDCG@10, MRR on the test queries -> eval/results.md
 python3 evaluate.py zone-g     # Ch04 closed form g for title vs body, from your judgments
 ```
 
-- Grades: 0 not relevant, 1 partly relevant, 2 answers the question. P@10, MAP and MRR count grade 1 or 2 as relevant. nDCG uses gain 2^grade - 1.
+- Grades: 0 not relevant, 1 partly relevant, 2 answers the question. P@10, R-Precision, MAP and MRR count grade 1 or 2 as relevant. nDCG uses gain 2^grade - 1.
 - Judgments are saved in `eval/qrels.tsv` (TREC format) after every click, so several people can judge different queries one after another. Don't judge in two browsers at the same time.
-- `eval` also writes TREC run files to `eval/runs/`, so `trec_eval eval/qrels.tsv eval/runs/R4.tsv` works too.
-- The p column is a paired randomization test on nDCG@10 against R2. With 15 test queries, expect only large differences to be significant.
+- `eval` also writes TREC run files to `eval/runs/`, so `trec_eval eval/qrels.tsv eval/runs/V4.tsv` works too.
+- The p column is a paired randomization test on nDCG@10 against V1. With 15 test queries, expect only large differences to be significant.
 - `judged@10` shows how much of each run's top 10 is judged. Keep it near 1.0 by pooling again after any change to the runs.
 - For the report, two people should judge the same 5 queries separately and give the agreement (Cohen's kappa).
 
@@ -95,7 +107,7 @@ python -m pytest search-engine/tests    # from the repository root; no Elasticse
 
 ```text
 search-engine/
-├── common.py            ES access, index settings, ranking runs R1-R5
+├── common.py            ES access, index settings, ranking runs V1-V4 (R1-R5 hidden)
 ├── links_from_cache.py  link graph + anchors from the crawl cache (stdlib only)
 ├── build_index.py       duplicates, anchors, PageRank, pyvi, bulk index
 ├── search.py            CLI, web server (search + judging)

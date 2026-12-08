@@ -15,16 +15,41 @@ def test_fold_strips_vietnamese_diacritics():
     assert common.terms("Điểm chuẩn, 2025!") == ["diem", "chuan", "2025"]
 
 
-def test_runs_are_defined_and_r1_uses_vsm_fields():
-    runs = common.runs()
-    assert list(runs) == ["R1", "R2", "R3", "R4", "R5"]
-    q = common.build_query("hoc phi", runs["R1"])
-    fields = q["bool"]["should"][0]["multi_match"]["fields"]
-    assert all(".vsm" in f for f in fields)
+def test_only_chapter4_runs_are_visible(monkeypatch):
+    monkeypatch.delenv("INFOSEEK_ALL_RUNS", raising=False)
+    assert list(common.runs()) == ["V1", "V2", "V3", "V4"]
+    assert all(r["sim"] == "lnc" for r in common.runs().values())
+    assert common.DEFAULT_RUN == "V4" and common.BASELINE_RUN == "V1"
+    assert list(common.runs(include_hidden=True))[4:] == ["R1", "R2", "R3", "R4", "R5"]   # kept, hidden
+    monkeypatch.setenv("INFOSEEK_ALL_RUNS", "1")
+    assert "R2" in common.runs()
 
 
-def test_r4_adds_pagerank_and_host_filter():
-    q = common.build_query("điểm chuẩn", common.runs()["R4"], host="ts.hust.edu.vn")
+def test_zone_weights_sum_to_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(common, "WEIGHTS_FILE", str(tmp_path / "w.json"))
+    assert abs(sum(common.runs()["V3"]["zones"].values()) - 1) < 1e-9
+    (tmp_path / "w.json").write_text('{"vsm": {"zones": {"title": 2, "content": 2, "h1": 0, "anchor": 0, "description": 0}, "g": 0.3}}')
+    v = common.load_vsm_weights()
+    assert v["zones"] == {"title": 0.5, "content": 0.5} and v["g"] == 0.3
+
+
+def test_lnc_query_is_sum_of_normalized_zone_cosines(monkeypatch):
+    monkeypatch.setattr(common, "query_norms", lambda q, zones: {"title": 2.0, "content": 4.0})
+    monkeypatch.setattr(common, "collection_stats", lambda: {"pivot": {"title": 5.0, "content": 50.0}, "pr_max": 9.0})
+    run = {"sim": "lnc", "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75, "phrase": 0.1, "g": 0.2}
+    q = common.build_query("điểm chuẩn", run, host="ts.hust.edu.vn")
+    inner = q["script_score"]["query"]["bool"]
+    title, content, phrase = inner["should"]
+    assert title["script_score"]["query"] == {"match": {"title.lnc": "điểm chuẩn"}}
+    assert abs(title["script_score"]["boost"] - 0.3 / 2.0) < 1e-12          # g_i / ||q||
+    assert content["script_score"]["script"]["params"] == {"f": "cos_norm.content", "slope": 0.75, "piv": 50.0}
+    assert phrase["constant_score"]["boost"] == 0.1
+    assert inner["filter"] == [{"term": {"host": "ts.hust.edu.vn"}}]
+    assert q["script_score"]["script"]["params"] == {"w": 0.2, "pr_max": 9.0}   # net score g(d)
+
+
+def test_hidden_r4_adds_pagerank_and_host_filter():
+    q = common.build_query("điểm chuẩn", common.runs(include_hidden=True)["R4"], host="ts.hust.edu.vn")
     fs = q["function_score"]
     assert fs["functions"][0]["field_value_factor"]["field"] == "pagerank"
     assert fs["query"]["bool"]["filter"] == [{"term": {"host": "ts.hust.edu.vn"}}]
@@ -34,6 +59,7 @@ def test_metrics_on_a_toy_ranking():
     judged = {"a": 2, "b": 0, "c": 1}
     m = evaluate.metrics(["a", "b", "c", "x"], judged, k=10)
     assert abs(m["P@10"] - 0.2) < 1e-9          # 2 relevant in the top 10
+    assert abs(m["R-Prec"] - 0.5) < 1e-9        # 1 of the top 2 (R = 2 relevant) is relevant
     assert abs(m["MAP"] - (1 + 2 / 3) / 2) < 1e-9
     assert m["MRR"] == 1.0
     assert 0 < m["nDCG@10"] < 1

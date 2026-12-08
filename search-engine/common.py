@@ -1,7 +1,11 @@
-"""Shared pieces: Elasticsearch access, index settings, and the ranking runs R1-R5.
+"""Shared pieces: Elasticsearch access, index settings, and the ranking runs.
 
-Every ranking idea in the course is one entry in RUNS, so search.py, the web UI and
-evaluate.py all rank the same way.
+Every ranking idea is one entry in runs(), so search.py, the web UI and evaluate.py all rank
+the same way. For now only methods from lecture chapters 4 (term weighting, vector space model)
+and 5 (evaluation) are offered: the visible runs V1-V4 are SMART lnc.ltc cosine scoring with
+pivoted length normalization, weighted zone scoring, a phrase-first query parser and the static
+quality net score g(d) + sim(q, d). The earlier runs R1-R5 (BM25 from Ch07, PageRank feedback
+from Ch06) are kept but hidden: runs(include_hidden=True), or INFOSEEK_ALL_RUNS=1.
 """
 from __future__ import annotations
 
@@ -39,9 +43,18 @@ def es(method, path, body=None):
 TFIDF = ("double tf = Math.sqrt(doc.freq); double idf = Math.log((field.docCount+1.0)/(term.docFreq+1.0)) + 1.0;"
          " double norm = 1/Math.sqrt(doc.length); return query.boost * tf * idf * norm;")
 
-# Each zone is indexed twice: BM25 (the ES default) on the field itself, VSM on <field>.vsm.
+# SMART lnc.ltc (Ch04 s.3), the per-term part: document weight 1 + log10(tf) (l, n), query weight
+# idf = log10(N/df) (t); the query tf is 1 for each query word. The cosine (c) normalizations are
+# applied in build_query: ||d|| is stored per zone at index time (cos_norm.<zone>), ||q|| is
+# computed per query from the same df.
+LNC_WEIGHT = "return query.boost * Math.log10((field.docCount + 0.0) / term.docFreq);"
+LNC_TF = "return weight * (1.0 + Math.log10(doc.freq));"
+
+# Each zone is indexed three times: BM25 (the ES default) on the field itself, the old scripted
+# TF-IDF on <field>.vsm (hidden run R1), and SMART lnc.ltc on <field>.lnc (runs V1-V4).
 ZONE = {"type": "text", "analyzer": "vi",
-        "fields": {"vsm": {"type": "text", "analyzer": "vi", "similarity": "tfidf"}}}
+        "fields": {"vsm": {"type": "text", "analyzer": "vi", "similarity": "tfidf"},
+                   "lnc": {"type": "text", "analyzer": "vi_lnc", "similarity": "lnc_ltc"}}}
 SEG = {"type": "text", "analyzer": "vi"}  # pyvi output: "tuyển_sinh" stays one token
 ZONES = ["title", "h1", "description", "anchor", "content"]
 
@@ -51,9 +64,14 @@ SETTINGS = {
         "number_of_replicas": 0,
         "analysis": {
             "filter": {"vi_fold": {"type": "asciifolding", "preserve_original": True}},
-            "analyzer": {"vi": {"tokenizer": "standard", "filter": ["lowercase", "vi_fold"]}},
+            "analyzer": {"vi": {"tokenizer": "standard", "filter": ["lowercase", "vi_fold"]},
+                         # one term per word ("học" -> "hoc"), so each word is one vector dimension. "vi" keeps
+                         # both forms at one position, which Elasticsearch scores as one synonym term.
+                         "vi_lnc": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}},
         },
-        "similarity": {"tfidf": {"type": "scripted", "script": {"source": TFIDF}}},
+        "similarity": {"tfidf": {"type": "scripted", "script": {"source": TFIDF}},
+                       "lnc_ltc": {"type": "scripted", "weight_script": {"source": LNC_WEIGHT},
+                                   "script": {"source": LNC_TF}}},
     },
     "mappings": {"properties": {
         **{z: ZONE for z in ZONES},
@@ -62,23 +80,70 @@ SETTINGS = {
         "source": {"type": "keyword"},   # which crawl the page came from (scripts/merge_pages.py)
         "published": {"type": "date", "ignore_malformed": True},
         "pagerank": {"type": "float"}, "inlinks": {"type": "integer"}, "text_chars": {"type": "integer"},
+        # ||d|| = sqrt(sum over terms of (1 + log10 tf)^2) per zone, for lnc cosine normalization
+        "cos_norm": {"properties": {z: {"type": "float"} for z in ZONES}},
     }},
 }
 
 # --------------------------------------------------------------------------- runs
 DEFAULT_ZONE_WEIGHTS = {"title": 3.0, "h1": 2.0, "description": 1.5, "anchor": 1.5, "content": 1.0}
 DEFAULT_PAGERANK_WEIGHT = 1.0
+# Ch04 weighted zone scoring: RSV(d, q) = sum_i g_i * s_i(d, q) with g_1 + ... + g_Z = 1
+DEFAULT_ZONE_G = {"title": 0.3, "h1": 0.15, "description": 0.1, "anchor": 0.15, "content": 0.3}
+DEFAULT_VSM = {"zones": DEFAULT_ZONE_G, "slope": 0.75, "phrase": 0.1, "g": 0.2}
+DEFAULT_RUN = "V4"
+BASELINE_RUN = "V1"
+
+
+def _weights_file() -> dict:
+    return json.load(open(WEIGHTS_FILE, encoding="utf-8")) if os.path.exists(WEIGHTS_FILE) else {}
 
 
 def load_weights():
-    """Zone boosts and PageRank weight: fitted ones from weights.json if present, else defaults."""
-    if os.path.exists(WEIGHTS_FILE):
-        w = json.load(open(WEIGHTS_FILE, encoding="utf-8"))
-        return {**DEFAULT_ZONE_WEIGHTS, **w.get("zones", {})}, w.get("pagerank", DEFAULT_PAGERANK_WEIGHT)
-    return dict(DEFAULT_ZONE_WEIGHTS), DEFAULT_PAGERANK_WEIGHT
+    """Zone boosts and PageRank weight of the hidden BM25 runs: fitted (weights.json) or defaults."""
+    w = _weights_file()
+    return {**DEFAULT_ZONE_WEIGHTS, **w.get("zones", {})}, w.get("pagerank", DEFAULT_PAGERANK_WEIGHT)
 
 
-def runs():
+def normalized(zones: dict) -> dict:
+    """Zone weights g_i scaled to sum to 1 (Ch04 s.7)."""
+    total = sum(v for v in zones.values() if v > 0)
+    return {z: v / total for z, v in zones.items() if v > 0} if total else dict(DEFAULT_ZONE_G)
+
+
+def load_vsm_weights() -> dict:
+    """Parameters of V3/V4: zone weights g_i, pivot slope, phrase bonus, net-score weight of g(d)."""
+    v = {**DEFAULT_VSM, **_weights_file().get("vsm", {})}
+    v["zones"] = normalized({**DEFAULT_ZONE_G, **v["zones"]})
+    return v
+
+
+def runs(include_hidden: bool | None = None):
+    """The ranking runs. Only the Ch04 VSM runs are listed unless include_hidden (or INFOSEEK_ALL_RUNS=1)."""
+    if include_hidden is None:
+        include_hidden = os.environ.get("INFOSEEK_ALL_RUNS") == "1"
+    v = load_vsm_weights()
+    visible = {
+        "V1": {"desc": "SMART lnc.ltc cosine, title + body (Ch04 s.3)", "sim": "lnc",
+               "zones": {"title": 0.3, "content": 0.7}, "slope": 1.0},
+        "V2": {"desc": "V1 + pivoted length normalization (Ch04 s.3)", "sim": "lnc",
+               "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75},
+        "V3": {"desc": "lnc.ltc weighted zone scoring, 5 zones + phrase-first query parser (Ch04 s.6-7)",
+               "sim": "lnc", "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"]},
+        "V4": {"desc": "V3 + static quality: net-score = sim(q, d) + w·g(d) (Ch04 s.5)", "sim": "lnc",
+               "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"], "g": v["g"]},
+    }
+    if not include_hidden:
+        return visible
+    return {**visible, **hidden_runs()}
+
+
+def all_runs():
+    return runs(include_hidden=True)
+
+
+def hidden_runs():
+    """Earlier runs outside chapters 4-5 (BM25, PageRank, feedback). Kept so they can come back."""
     zones, pr = load_weights()
     return {
         "R1": {"desc": "VSM TF-IDF, title x2 (Ch04)", "sim": "vsm", "zones": {"title": 2, "content": 1},
@@ -114,7 +179,92 @@ def segment(text: str) -> str:
     return _segmenter(text)
 
 
+# --------------------------------------------------------------------------- lnc.ltc (Ch04)
+_stats_cache: dict = {}
+
+
+def _cached(key, fn, ttl=600):
+    import time
+    hit = _stats_cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    val = fn()
+    _stats_cache[key] = (time.time(), val)
+    return val
+
+
+def collection_stats() -> dict:
+    """Per zone: pivot = average ||d|| over documents that have the zone; and the largest PageRank."""
+    def fetch():
+        aggs = {z: {"avg": {"field": f"cos_norm.{z}"}} for z in ZONES}
+        aggs["pr_max"] = {"max": {"field": "pagerank"}}
+        r = es("POST", f"/{INDEX}/_search", {"size": 0, "aggs": aggs})["aggregations"]
+        return {"pivot": {z: r[z]["value"] or 1.0 for z in ZONES}, "pr_max": r["pr_max"]["value"] or 1.0}
+    return _cached("stats", fetch)
+
+
+@functools.lru_cache(maxsize=2048)
+def query_norms(q: str, zones: tuple) -> dict:
+    """||q|| per zone for the ltc query vector: sqrt(sum over query terms of (idf_t)^2), idf = log10(N/df).
+    Terms no page contains are left out (they match nothing). The query is analyzed like the pages."""
+    import math
+    tv = es("POST", f"/{INDEX}/_termvectors", {"doc": {z: q for z in zones}, "fields": [f"{z}.lnc" for z in zones],
+                                                 "term_statistics": True, "field_statistics": True,
+                                                 "positions": False, "offsets": False})
+    out = {}
+    for z in zones:
+        f = tv.get("term_vectors", {}).get(f"{z}.lnc") or {}
+        n = (f.get("field_statistics") or {}).get("doc_count") or 0
+        ss = 0.0
+        for t in (f.get("terms") or {}).values():
+            df = t.get("doc_freq") or 0
+            if df and n:
+                ss += ((1 + math.log10(t.get("term_freq", 1))) * math.log10(n / df)) ** 2
+        out[z] = math.sqrt(ss)
+    return out
+
+
+NORM_SCRIPT = ("double n = doc[params.f].size() == 0 ? params.piv : doc[params.f].value;"
+               " return _score / Math.max(1e-9, params.slope * n + (1 - params.slope) * params.piv);")
+
+
+def build_lnc_query(q: str, run: dict, host: str | None = None) -> dict:
+    """RSV(d, q) = sum_i g_i * cos_i(d, q) over zones, cos = lnc.ltc with cosine or pivoted normalization
+    (1 / (slope * ||d|| + (1 - slope) * pivot)); + phrase bonus; + w * g(d) for the net score."""
+    zones = {z: g for z, g in run["zones"].items() if g > 0}
+    qn = query_norms(q, tuple(sorted(zones)))
+    slope = run.get("slope", 1.0)
+    pivot = collection_stats()["pivot"] if slope != 1.0 else {z: 1.0 for z in zones}
+    should = []
+    for z, g in zones.items():
+        if qn.get(z, 0) <= 0:
+            continue
+        should.append({"script_score": {
+            "query": {"match": {f"{z}.lnc": q}},
+            "script": {"source": NORM_SCRIPT, "params": {"f": f"cos_norm.{z}", "slope": slope, "piv": pivot[z]}},
+            "boost": g / qn[z]}})
+    if run.get("phrase"):
+        # query parser (Ch04 s.6): the whole query as a phrase first; pages with it get a fixed bonus
+        should.append({"constant_score": {"filter": {"multi_match": {
+            "query": q, "fields": [z for z in ("title", "content") if z in zones] or list(zones), "type": "phrase"}},
+            "boost": run["phrase"]}})
+    if not should:   # no query word occurs anywhere
+        should.append({"match_none": {}})
+    query = {"bool": {"should": should, "minimum_should_match": 1}}
+    if host:
+        query["bool"]["filter"] = [{"term": {"host": host}}]
+    if run.get("g"):
+        # net-score(d, q) = sim(q, d) + w * g(d), g(d) = log(1 + PageRank) / log(1 + max PageRank) in [0, 1]
+        query = {"script_score": {"query": query, "script": {
+            "source": "double pr = doc['pagerank'].size() == 0 ? 1.0 : doc['pagerank'].value;"
+                      " return _score + params.w * Math.log1p(pr) / Math.log1p(params.pr_max);",
+            "params": {"w": run["g"], "pr_max": collection_stats()["pr_max"]}}}}
+    return query
+
+
 def build_query(q: str, run: dict, host: str | None = None) -> dict:
+    if run["sim"] == "lnc":
+        return build_lnc_query(q, run, host)
     suffix = ".vsm" if run["sim"] == "vsm" else ""
     fields = [f"{z}{suffix}^{w:g}" for z, w in run["zones"].items() if w > 0]
     should = [
@@ -139,10 +289,10 @@ def build_query(q: str, run: dict, host: str | None = None) -> dict:
     return query
 
 
-def search(q: str, run_name: str = "R4", k: int = 10, host: str | None = None, highlight=None,
+def search(q: str, run_name: str = DEFAULT_RUN, k: int = 10, host: str | None = None, highlight=None,
            source=("title", "url", "host", "published", "content"), run: dict | None = None, offset: int = 0):
     """Run one query. Returns the ES hits object. `run` overrides RUNS[run_name] (used for fitting)."""
-    run = run or runs()[run_name]
+    run = run or all_runs()[run_name]
     query = build_query(q, run, host)
     if run.get("prf"):
         # Pseudo-relevance feedback (Rocchio-style): pages that look like the first-pass top n get a bonus.

@@ -1,7 +1,8 @@
 """Search the "hust" index from the terminal, or serve the web UI.
 
-    python3 search.py "điểm chuẩn 2025"              # run R4 (default), top 10
-    python3 search.py "hoc phi" --run R1 -k 5         # any run R1-R5
+    python3 search.py "điểm chuẩn 2025"              # run V4 (default), top 10
+    python3 search.py "hoc phi" --run V1 -k 5         # any run V1-V4 (chapter 4 vector space model)
+    INFOSEEK_ALL_RUNS=1 python3 search.py "hoc phi" --run R2   # the hidden BM25 runs R1-R5
     python3 search.py "hoc phi" --compare             # top 5 of every run side by side
     python3 search.py serve [PORT]                    # http://localhost:8000 (search) and /judge (relevance judging)
     INFOSEEK_BIND=0.0.0.0 python3 search.py serve     # listen on every network interface (server deploy)
@@ -15,7 +16,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from common import HERE, INDEX, es, runs, search, suggest
+from common import DEFAULT_RUN, HERE, INDEX, es, runs, search, suggest
 
 EVAL = os.path.join(HERE, "eval")
 ANSI = ("\033[1;33m", "\033[0m", "default")
@@ -95,7 +96,10 @@ def serve(port=8000, bind=None):
                 if not q:
                     return self.send(None)
                 # encoder=html escapes page text, so only our <mark> tags are HTML
-                return self.send(search(q, p.get("run", "R4"), int(p.get("k", 10)), p.get("host") or None,
+                run = p.get("run", DEFAULT_RUN)
+                if run not in runs():
+                    return self.send_error(400, f"unknown run {run}")
+                return self.send(search(q, run, int(p.get("k", 10)), p.get("host") or None,
                                         highlight=("<mark>", "</mark>", "html"), offset=int(p.get("from", 0))))
             if u.path == "/api/suggest":
                 return self.send(suggest(p.get("q", "")))
@@ -134,7 +138,7 @@ if __name__ == "__main__":
         sys.exit()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("query", nargs="+")
-    ap.add_argument("--run", default="R4", choices=list(runs()))
+    ap.add_argument("--run", default=DEFAULT_RUN, choices=list(runs()))
     ap.add_argument("-k", type=int, default=10)
     ap.add_argument("--host", help="only pages from this host, e.g. ts.hust.edu.vn")
     ap.add_argument("--compare", action="store_true", help="top 5 of every run side by side")
