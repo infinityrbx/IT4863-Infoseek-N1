@@ -21,11 +21,37 @@
   .g button { font-size: 14px; width: 40px; padding: 6px 0; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; }
   .g button.on[data-g="0"] { background: #f3c4c4; } .g button.on[data-g="1"] { background: #fbe7a1; } .g button.on[data-g="2"] { background: #b9e4c2; }
   .help { font-size: 12px; color: #666; }
+  .tools { border: 1px solid #e3e7ef; border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; font-size: 14px; }
+  .tools summary { cursor: pointer; font-weight: 600; }
+  .tools .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .tools button { font-size: 14px; padding: 6px 12px; border: 1px solid #2f4ac4; background: #2f4ac4; color: #fff; border-radius: 6px; cursor: pointer; }
+  .tools button.alt { background: #fff; color: #2f4ac4; }
+  .tools button:disabled { opacity: .5; cursor: default; }
+  .tools pre { background: #11151c; color: #d7dde8; font-size: 12px; padding: 8px; border-radius: 6px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0; }
+  .tools table { border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  .tools td, .tools th { border: 1px solid #e3e7ef; padding: 3px 8px; text-align: right; }
+  .tools td:first-child, .tools th:first-child { text-align: left; }
+  #jobst.err { color: #b3261e; }
 </style>
 </head>
 <body>
 <header class="jh"><a href="/" class="brand"><img src="/logo.svg" alt=""><span class="wm">Info<span>seek</span></span></a><span class="sub">Đánh giá kết quả</span></header>
 <nav>Phím tắt: <b>0</b> không liên quan, <b>1</b> liên quan một phần, <b>2</b> trả lời câu hỏi, <b>j/k</b> next/previous page</nav>
+<details class="tools" id="tools">
+  <summary>Pool, học trọng số và kết quả <span id="jobst" class="help"></span></summary>
+  <p class="help">Bạn chỉ cần chấm điểm. Pool (top 10 của V1–V4 cho mỗi truy vấn) được tạo lại sau mỗi lần deploy.
+    <b>Học trọng số</b> chạy <code>evaluate.py fit</code> trên các truy vấn train đã chấm (trọng số miền g<sub>i</sub>, slope, cụm từ, w của g(d)), rồi tạo lại pool để chấm các trang mới.
+    <b>Tính kết quả</b> chạy <code>evaluate.py eval</code>: P@10, R-Prec, MAP, nDCG@10, MRR (Chương 5).</p>
+  <div class="row">
+    <button id="bpool" class="alt">Tạo lại pool</button>
+    <button id="bfit">Học trọng số (fit)</button>
+    <button id="beval">Tính kết quả</button>
+    <select id="split"><option value="test">tập test</option><option value="train">tập train</option><option value="all">tất cả</option></select>
+  </div>
+  <div id="weights" class="help" style="margin-top:8px"></div>
+  <pre id="joblog" hidden></pre>
+  <div id="results"></div>
+</details>
 <select id="qs"></select> <span id="prog" class="help"></span>
 <div id="desc" class="desc"></div>
 <div id="docs"></div>
@@ -45,7 +71,7 @@ async function loadPool() {
   $('desc').innerHTML = `<b>${esc(q.query)}</b><br>${esc(q.description)}`;
   DOCS = await (await fetch('/api/pool?qid=' + qid)).json();
   cur = 0;
-  if (!DOCS.length) { $('docs').innerHTML = '<p>No pool for this query yet. Run <code>python3 evaluate.py pool</code> first.</p>'; return; }
+  if (!DOCS.length) { $('docs').innerHTML = '<p>Chưa có pool cho truy vấn này. Bấm <b>Tạo lại pool</b> ở trên (mất khoảng một phút).</p>'; return; }
   render();
 }
 
@@ -78,6 +104,72 @@ document.onkeydown = e => {
 };
 $('qs').onchange = loadPool;
 loadQueries().then(loadPool);
+
+// ---- background jobs: pool, fit, eval (judging stays manual)
+const TOKEN = '__JUDGE_TOKEN__';
+const JOBNAME = {pool: 'Tạo pool', fit: 'Học trọng số', eval: 'Tính kết quả'};
+let polling = null, wasRunning = false;
+
+function mdTable(md) {   // the results table from eval/results*.md, as HTML
+  const lines = md.split('\n'), out = [];
+  let rows = [];
+  const flush = () => { if (rows.length) { out.push('<table>' + rows.join('') + '</table>'); rows = []; } };
+  for (const l of lines) {
+    if (l.startsWith('|')) {
+      if (/^\|[\s|-]+\|?$/.test(l.replace(/---/g, '-'))) continue;
+      const cells = l.split('|').slice(1, -1).map(c => esc(c.trim()));
+      rows.push('<tr>' + cells.map(c => rows.length ? `<td>${c}</td>` : `<th>${c}</th>`).join('') + '</tr>');
+    } else {
+      flush();
+      if (l.startsWith('# ')) out.push(`<p><b>${esc(l.slice(2))}</b></p>`);
+      else if (l.startsWith('## ')) out.push(`<p><b>${esc(l.slice(3))}</b></p>`);
+      else if (l.trim()) out.push(`<p class="help">${esc(l)}</p>`);
+    }
+  }
+  flush();
+  return out.join('');
+}
+
+async function jobStatus() {
+  const r = await fetch('/api/judge/job?split=' + $('split').value, {headers: {'X-Token': TOKEN}});
+  if (!r.ok) { $('jobst').textContent = '(không đọc được trạng thái)'; return; }
+  const s = await r.json(), j = s.job || {};
+  const running = !!j.running;
+  ['bpool', 'bfit', 'beval'].forEach(id => $(id).disabled = running);
+  const st = $('jobst');
+  st.className = 'help';
+  if (running) st.textContent = `· đang chạy: ${JOBNAME[j.job] || j.job} (từ ${j.started})`;
+  else if (j.job) {
+    const ok = j.rc === 0;
+    st.textContent = `· ${JOBNAME[j.job] || j.job}: ${ok ? 'xong' : 'lỗi'} lúc ${j.finished || '?'}`;
+    if (!ok) st.className = 'help err';
+  } else st.textContent = '';
+  $('joblog').hidden = !s.log || (!running && j.rc === 0 && j.job === 'eval');   // the table below shows it
+  $('joblog').textContent = s.log;
+  $('joblog').scrollTop = $('joblog').scrollHeight;
+  const w = s.weights || {};
+  $('weights').innerHTML = w.zones ? `Trọng số hiện tại: g<sub>i</sub> ${esc(Object.entries(w.zones).map(([z, g]) => z + ' ' + g).join(', '))}; slope ${w.slope}; cụm từ ${w.phrase}; w·g(d) ${w.g}` +
+    (w.fitted ? ` (học lúc ${esc(w.fitted)} trên ${w.train_queries} truy vấn train, nDCG@10 V3 ${w.train_ndcg10_V3}, V4 ${w.train_ndcg10_V4})` : ' (mặc định, chưa học)') : '';
+  $('results').innerHTML = s.results ? mdTable(s.results) : '<p class="help">Chưa có kết quả cho tập này.</p>';
+  if (running && !polling) polling = setInterval(jobStatus, 2000);
+  if (!running && polling) { clearInterval(polling); polling = null; }
+  if (wasRunning && !running && (j.job === 'pool' || j.job === 'fit')) loadQueries($('qs').value).then(loadPool);
+  wasRunning = running;
+}
+
+async function startJob(job) {
+  const r = await fetch('/api/judge/job', {method: 'POST', headers: {'X-Token': TOKEN, 'Content-Type': 'application/json'},
+                                          body: JSON.stringify({job, split: $('split').value})});
+  if (!r.ok) { $('jobst').textContent = '· ' + (r.status === 409 ? 'đang có việc khác chạy' : 'không chạy được (' + r.status + ')'); $('jobst').className = 'help err'; return; }
+  $('tools').open = true;
+  wasRunning = true;
+  jobStatus();
+}
+$('bpool').onclick = () => startJob('pool');
+$('bfit').onclick = () => startJob('fit');
+$('beval').onclick = () => startJob('eval');
+$('split').onchange = jobStatus;
+jobStatus();
 </script>
 </body>
 </html>

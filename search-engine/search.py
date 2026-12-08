@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import evaljobs
 from common import DEFAULT_RUN, HERE, INDEX, es, runs, search, suggest
 
 EVAL = os.path.join(HERE, "eval")
@@ -90,7 +92,10 @@ def serve(port=8000, bind=None):
             p = {k: v[0] for k, v in parse_qs(u.query).items()}
             if u.path in pages:
                 ctype = "image/svg+xml" if u.path.endswith(".svg") else "text/html; charset=utf-8"
-                return self.send(open(os.path.join(HERE, pages[u.path]), "rb").read(), ctype)
+                body = open(os.path.join(HERE, pages[u.path]), "rb").read()
+                if u.path == "/judge":   # only this password-protected page carries the job token
+                    body = body.replace(b"__JUDGE_TOKEN__", evaljobs.TOKEN.encode())
+                return self.send(body, ctype)
             if u.path == "/api/search":
                 q = p.get("q", "").strip()
                 if not q:
@@ -118,10 +123,33 @@ def serve(port=8000, bind=None):
                 return self.send([dict(q, judged=len(qrels.get(q["qid"], {}))) for q in read_queries()])
             if u.path == "/api/pool":
                 return self.send(pool_for(p.get("qid", "")))
+            if u.path == "/api/judge/job":
+                if not self.token_ok():
+                    return self.send_error(403, "bad token")
+                return self.send(evaljobs.status(p.get("split", "test")))
             self.send_error(404)
 
+        def token_ok(self):
+            # same-origin only, and the token that only the /judge page knows
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                return False
+            return hmac.compare_digest(self.headers.get("X-Token", ""), evaljobs.TOKEN)
+
         def do_POST(self):
-            if urlparse(self.path).path == "/api/judge":
+            u = urlparse(self.path)
+            if u.path == "/api/judge/job":   # start pool, fit or eval in the background
+                if not self.token_ok():
+                    return self.send_error(403, "bad token")
+                n = int(self.headers.get("Content-Length", 0))
+                j = json.loads(self.rfile.read(n) or b"{}")
+                try:
+                    return self.send(evaljobs.start(j.get("job", ""), j.get("split", "test")))
+                except ValueError as e:
+                    return self.send_error(400, str(e))
+                except RuntimeError as e:
+                    return self.send_error(409, str(e))
+            if u.path == "/api/judge":
                 n = int(self.headers.get("Content-Length", 0))
                 j = json.loads(self.rfile.read(n))
                 save_judgment(j["qid"], j["id"], j["grade"])
