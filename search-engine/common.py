@@ -124,13 +124,13 @@ def runs(include_hidden: bool | None = None):
         include_hidden = os.environ.get("INFOSEEK_ALL_RUNS") == "1"
     v = load_vsm_weights()
     visible = {
-        "V1": {"desc": "SMART lnc.ltc cosine, title + body (Ch04 s.3)", "sim": "lnc",
+        "V1": {"desc": "Độ tương tự cosine SMART lnc.ltc, tiêu đề + nội dung (Chương 4, mục 3)", "sim": "lnc",
                "zones": {"title": 0.3, "content": 0.7}, "slope": 1.0},
-        "V2": {"desc": "V1 + pivoted length normalization (Ch04 s.3)", "sim": "lnc",
+        "V2": {"desc": "V1 + chuẩn hóa độ dài có điểm xoay (pivoted) (Chương 4, mục 3)", "sim": "lnc",
                "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75},
-        "V3": {"desc": "lnc.ltc weighted zone scoring, 5 zones + phrase-first query parser (Ch04 s.6-7)",
+        "V3": {"desc": "Tính điểm theo miền có trọng số lnc.ltc, 5 miền + bộ phân tích truy vấn ưu tiên cụm từ (Chương 4, mục 6-7)",
                "sim": "lnc", "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"]},
-        "V4": {"desc": "V3 + static quality: net-score = sim(q, d) + w·g(d) (Ch04 s.5)", "sim": "lnc",
+        "V4": {"desc": "V3 + điểm chất lượng tĩnh: net-score = sim(q, d) + w·g(d) (Chương 4, mục 5)", "sim": "lnc",
                "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"], "g": v["g"]},
     }
     if not include_hidden:

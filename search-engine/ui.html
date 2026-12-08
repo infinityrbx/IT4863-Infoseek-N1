@@ -358,7 +358,7 @@ function load() {
 
   try {
     RUNS = await api('/api/runs');
-    const opts = Object.entries(RUNS).map(([k, v]) => `<option value="${k}" title="${esc(v)}">${k} · ${esc(v.split(' (')[0])}</option>`).join('');
+    const opts = Object.entries(RUNS).map(([k, v]) => `<option value="${k}" title="${esc(v)}">${k} · ${esc(v.replace(/ \((Chương|Ch)\s?\d[^)]*\)$/, ''))}</option>`).join('');
     $('run').innerHTML = opts; $('run2').innerHTML = opts;
     const hosts = await api('/api/hosts');
     $('host').innerHTML += hosts.map(([h, n]) => `<option value="${esc(h)}">${esc(h)} (${fmt(n)})</option>`).join('');
