@@ -283,14 +283,22 @@ crawler/
 │   ├── filters.py           skip rules (file types, login, search, pagination, errors)
 │   ├── extract.py           links, meta, title/h1, trafilatura text, publish time
 │   ├── dedup.py             content hash, MinHash LSH, SimHash
+│   ├── crawlstate.py        crawl state shared between machines (-a state=..., -a shard=...)
 │   ├── middlewares.py       backs off on 429 Too Many Requests
 │   ├── guard.py             skips low-yield URL patterns and hosts that keep failing
 │   └── spiders/
 │       ├── hust.py          Nhiệm vụ 1: hust.edu.vn + subdomains, with page text
 │       ├── site_count.py    T2 crawl
 │       └── sitemap_urls.py  T2 sitemap list
-├── scripts/compare_sitemap.py
-└── tests/test_core.py
+├── scripts/
+│   ├── discover_subdomains.py  find live *.hust.edu.vn hosts -> output/subdomain_seeds.txt
+│   ├── export_crawl_state.py   crawl state for other machines
+│   ├── merge_pages.py          merge page datasets into one
+│   └── compare_sitemap.py      T2 crawl vs sitemap
+├── dashboard/               crawler dashboard (server.py, data.py, runs.py, index.html)
+├── deploy/                  deploy.sh and server setup
+├── search-engine/           Infoseek search engine (its own README)
+└── tests/
 ```
 
 ## Troubleshooting
