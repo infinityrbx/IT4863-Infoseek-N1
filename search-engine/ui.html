@@ -171,6 +171,7 @@ const PER_PAGE = 10, MAX_PAGES = 10;
 const EXAMPLES = ['điểm chuẩn 2025', 'học phí đại học chính quy', 'xét tuyển tài năng', 'kỳ thi đánh giá tư duy',
                   'ký túc xá', 'học bổng tân sinh viên', 'tuyen sinh thac si', 'international admissions'];
 let RUNS = {};
+let FEATURES = {suggest: false};   // title suggestions are off unless the server says otherwise
 let state = {q: '', run: 'V4', run2: 'V1', cmp: false, host: '', page: 1};
 
 /* ---------- rendering ---------- */
@@ -297,7 +298,7 @@ function wireBox(form, input) {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const v = input.value.trim(), mine = ++seq;
-      const got = v.length >= 2 ? await api('/api/suggest', {q: v}).catch(() => []) : [];
+      const got = FEATURES.suggest && v.length >= 2 ? await api('/api/suggest', {q: v}).catch(() => []) : [];
       if (mine === seq) { items = got; sel = -1; paint(); }
     }, 150);
   });
@@ -357,6 +358,7 @@ function load() {
   window.onpopstate = load;
 
   try {
+    FEATURES = await api('/api/features').catch(() => FEATURES);
     RUNS = await api('/api/runs');
     const opts = Object.entries(RUNS).map(([k, v]) => `<option value="${k}" title="${esc(v)}">${k} · ${esc(v.replace(/ \((Chương|Ch)\s?\d[^)]*\)$/, ''))}</option>`).join('');
     $('run').innerHTML = opts; $('run2').innerHTML = opts;

@@ -315,9 +315,15 @@ def search(q: str, run_name: str = DEFAULT_RUN, k: int = 10, host: str | None = 
     return r["hits"]
 
 
+# Title suggestions are off for now: they are ordered by Elasticsearch's BM25, which is outside
+# lecture chapters 4-5. Set INFOSEEK_SUGGEST=1 to turn them back on (API and UI dropdown).
+SUGGEST_ENABLED = os.environ.get("INFOSEEK_SUGGEST") == "1"
+
+
 def suggest(prefix: str, n: int = 6) -> list[str]:
-    """Autocomplete: distinct page titles that start with (or contain) the words typed so far."""
-    if len(prefix.strip()) < 2:
+    """Autocomplete: distinct page titles that start with (or contain) the words typed so far.
+    Returns [] while suggestions are off (SUGGEST_ENABLED)."""
+    if not SUGGEST_ENABLED or len(prefix.strip()) < 2:
         return []
     r = es("POST", f"/{INDEX}/_search", {"size": 40, "_source": ["title"], "query": {"bool": {"should": [
         {"match_phrase_prefix": {"title": {"query": prefix, "boost": 2}}},

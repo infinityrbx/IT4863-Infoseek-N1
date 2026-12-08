@@ -49,7 +49,7 @@ python3 search.py "xét tuyển tài năng" --compare   # top 5 of every run sid
 python3 search.py serve                          # http://localhost:8000
 ```
 
-`serve` opens **Infoseek**, the web UI: a home page with title suggestions as you type, results with highlighted snippets and dates, 10 pages of results, a filter by site, and a ranking-run switch. Tick "So sánh với" to show two runs side by side, and "Điểm số" to show each result's score and how far it moved between the two runs (good for the demo). Press `/` to jump to the search box. It follows the system light or dark mode and works on a phone.
+`serve` opens **Infoseek**, the web UI: a home page, results with highlighted snippets and dates, 10 pages of results, a filter by site, and a ranking-run switch. Tick "So sánh với" to show two runs side by side, and "Điểm số" to show each result's score and how far it moved between the two runs (good for the demo). Press `/` to jump to the search box. Title suggestions as you type are off for now, since they are ordered by BM25 (outside chapters 4–5); start the server with `INFOSEEK_SUGGEST=1` to turn them back on. It follows the system light or dark mode and works on a phone.
 
 ## The ranking runs
 
