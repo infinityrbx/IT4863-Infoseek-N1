@@ -17,6 +17,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import common
 import evaljobs
 from common import DEFAULT_RUN, HERE, INDEX, es, runs, search, suggest
 
@@ -106,7 +107,11 @@ def serve(port=8000, bind=None):
                     return self.send_error(400, f"unknown run {run}")
                 return self.send(search(q, run, int(p.get("k", 10)), p.get("host") or None,
                                         highlight=("<mark>", "</mark>", "html"), offset=int(p.get("from", 0))))
-            if u.path == "/api/suggest":
+            if u.path == "/api/features":   # what the UI should show
+                return self.send({"suggest": common.SUGGEST_ENABLED})
+            if u.path == "/api/suggest":   # off unless INFOSEEK_SUGGEST=1 (see common.SUGGEST_ENABLED)
+                if not common.SUGGEST_ENABLED:
+                    return self.send_error(404, "title suggestions are off")
                 return self.send(suggest(p.get("q", "")))
             if u.path == "/api/runs":
                 return self.send({r: v["desc"] for r, v in runs().items()})

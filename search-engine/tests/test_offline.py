@@ -98,3 +98,10 @@ def test_link_parser_reads_anchor_text_and_alt():
     p.feed('<base href="https://hust.edu.vn/"><a href="/ts">Tuyển <b>sinh</b></a><a href="x"><img alt="Logo"></a>')
     assert p.base == "https://hust.edu.vn/"
     assert [(h, "".join(t).strip(), alt) for h, t, alt in p.links] == [("/ts", "Tuyển sinh", ""), ("x", "", "Logo")]
+
+
+def test_title_suggestions_are_off_by_default(monkeypatch):
+    called = []
+    monkeypatch.setattr(common, "es", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(common, "SUGGEST_ENABLED", False)
+    assert common.suggest("tuyển sinh") == [] and not called
