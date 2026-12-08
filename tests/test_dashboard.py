@@ -245,3 +245,21 @@ def test_upload_import_and_crawl_state(crawler, monkeypatch):
     p = runs.crawl_state()
     text = gzip.open(p, "rt").read()
     assert "known\thttps://ts.hust.edu.vn/a" in text and "known\thttps://ts.hust.edu.vn/b" in text
+
+
+def test_index_report(tmp_path, monkeypatch):
+    rep = tmp_path / "index_report.json"
+    monkeypatch.setattr(data, "INDEX_REPORTS", [tmp_path / "missing.json", rep])
+    assert data.index_report() == {"missing": True}
+    rep.write_text(json.dumps({
+        "built_at": "2026-12-07T12:00:00Z", "input": "hust_pages.jsonl", "pages_read": 10, "pages_indexed": 7,
+        "exact_duplicates": 1, "near_duplicates": 2,
+        "pages_by_host": [["hust.edu.vn", 7]], "pages_by_source": [["run 1", 5], ["import ts_mac", 2]],
+        "duplicates": [{"url": "a", "duplicate_of": "b", "kind": "exact", "jaccard": 1.0},
+                       {"url": "c", "duplicate_of": "d", "kind": "near", "jaccard": 0.97},
+                       {"url": "e", "duplicate_of": "f", "kind": "near", "jaccard": 0.91}]}), encoding="utf-8")
+    r = data.index_report()
+    assert (r["pages_indexed"], r["exact_duplicates"], r["near_duplicates"], r["duplicates_total"]) == (7, 1, 2, 3)
+    assert [d["url"] for d in r["duplicates"]] == ["e", "c", "a"]      # near first, least similar first
+    assert r["pages_by_source"][0] == ["run 1", 5]
+    assert data.index_report(max_pairs=1)["duplicates"] == [r["duplicates"][0]]

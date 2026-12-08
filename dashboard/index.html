@@ -79,6 +79,11 @@
   .dsTbl .ellip { max-width: none; }
   .dsTbl .dsPath { font-size: 12px; overflow-wrap: anywhere; }
   .dsTbl .dsActs { margin-top: 6px; flex-wrap: wrap; }
+  .ixTiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+  .ixTiles > div { background: var(--bg2); border-radius: 8px; padding: 10px 12px; }
+  .ixTiles b { display: block; font-size: 20px; }
+  .ixDup td { font-size: 12.5px; }
+  .ixDup .u { overflow-wrap: anywhere; }
   .ellip { max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; background: var(--bg2); color: var(--muted); }
   .badge.good { background: var(--good-soft); color: var(--good); }
@@ -173,6 +178,10 @@
         <table><thead><tr><th>Job</th><th>State</th><th class="num">Saved</th><th>Started</th></tr></thead>
           <tbody id="ovRuns"></tbody></table>
         <div class="row" style="margin-top:14px"><button class="btn primary" data-go="crawls">New crawl</button></div>
+      </div>
+      <div class="card" style="grid-column:1/-1" id="ixCard">
+        <div class="row" style="justify-content:space-between"><h3 style="margin:0">Search index</h3><span class="faint" id="ixWhen"></span></div>
+        <div id="ixBody"><div class="empty">Loading…</div></div>
       </div>
       <div class="card" style="grid-column:1/-1">
         <h3>Crawl from your laptop</h3>
@@ -438,7 +447,36 @@ async function loadOverview() {
   $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(jobName(x))}<div class="faint mono">${esc(x.id)}</div></td>
       <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
     || `<tr><td colspan="4" class="empty">No jobs started from the dashboard yet.</td></tr>`;
+  loadIndexReport();
 }
+/* ---------------- search index report (search-engine/data/index_report.json) ---------------- */
+let ix = null, ixKind = "", ixShown = 20;
+async function loadIndexReport() {
+  try { ix = await api("index_report"); } catch (e) { $("#ixBody").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (ix.missing) { $("#ixWhen").textContent = ""; $("#ixBody").innerHTML = `<div class="empty">No index report yet: rebuild the search index in Crawls.</div>`; return; }
+  $("#ixWhen").innerHTML = `built ${when(ix.built_at || ix.modified)}${ix.input ? ` from <span class="mono">${esc(ix.input)}</span>` : ""}`;
+  const t = (v, label) => `<div><b>${v == null ? "–" : fmt(v)}</b><span class="faint">${label}</span></div>`;
+  const dupRows = (ix.duplicates || []).filter(d => !ixKind || d.kind === ixKind);
+  $("#ixBody").innerHTML = `<div class="ixTiles">${t(ix.pages_read, "pages read")}${t(ix.pages_indexed, "pages indexed")}${t(ix.exact_duplicates, "exact duplicates dropped")}${t(ix.near_duplicates, "near duplicates dropped")}${ix.index_errors ? t(ix.index_errors, "index errors") : ""}</div>
+    <div class="grid g2">
+      <div><h3>Indexed pages per source</h3>${hbars(ix.pages_by_source.map(([k, n]) => [k || "crawl", n]), {total: ix.pages_indexed})}
+        <p class="faint" style="font-size:12px">Which crawl each page came from (the merge records it). "crawl" = indexed from an unmerged file.</p></div>
+      <div><h3>Indexed pages per host</h3><div style="max-height:360px;overflow:auto">${hbars(ix.pages_by_host.map(([k, n]) => [k || "?", n]), {total: ix.pages_indexed})}</div></div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:16px"><h3 style="margin:0">Duplicates dropped when indexing</h3>
+      <select id="ixKind" aria-label="Duplicate kind"><option value="">All (${fmt(ix.duplicates_total)})</option><option value="near">Near (${fmt(ix.near_duplicates)})</option><option value="exact">Exact (${fmt(ix.exact_duplicates)})</option></select></div>
+    <p class="faint" style="font-size:12px;margin:6px 0">Exact = same main text. Near = same title and MinHash Jaccard ≥ 0.9 on the text; lowest scores first, those are the ones worth checking. The page on the right was kept.</p>
+    <div class="tscroll"><table class="ixDup"><thead><tr><th>Dropped page</th><th>Kept page</th><th>Kind</th><th class="num">Jaccard</th></tr></thead><tbody>${
+      dupRows.slice(0, ixShown).map(d => `<tr><td class="u mono"><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.url)}</a></td><td class="u mono"><a href="${esc(d.duplicate_of)}" target="_blank" rel="noopener">${esc(d.duplicate_of)}</a></td>
+        <td><span class="badge${d.kind === "near" ? " warn" : ""}">${esc(d.kind)}</span></td><td class="num">${d.jaccard != null ? Number(d.jaccard).toFixed(2) : "–"}</td></tr>`).join("")
+      || `<tr><td colspan="4" class="empty">None</td></tr>`}</tbody></table></div>
+    ${dupRows.length > ixShown ? `<div class="row" style="margin-top:8px"><button class="btn sm" id="ixMore">Show more (${fmt(dupRows.length - ixShown)} left)</button></div>` : ""}
+    ${ix.duplicates_total > (ix.duplicates || []).length ? `<p class="faint" style="font-size:12px">Showing the first ${fmt(ix.duplicates.length)} of ${fmt(ix.duplicates_total)} pairs.</p>` : ""}`;
+  $("#ixKind").value = ixKind;
+}
+$("#ixBody").addEventListener("change", e => { if (e.target.id === "ixKind") { ixKind = e.target.value; ixShown = 20; loadIndexReport(); } });
+$("#ixBody").addEventListener("click", e => { if (e.target.id === "ixMore") { ixShown += 100; loadIndexReport(); } });
+
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-open]");
   if (b) { localStorage.setItem("crawlerDs", b.dataset.ds); document.querySelectorAll("select.ds").forEach(s => s.value = b.dataset.ds); pg = {offset: 0}; show(b.dataset.open); }
