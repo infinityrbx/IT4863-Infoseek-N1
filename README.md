@@ -293,10 +293,12 @@ crawler/
 │   ├── discover_subdomains.py  find live *.hust.edu.vn hosts -> output/subdomain_seeds.txt
 │   ├── export_crawl_state.py   crawl state for other machines
 │   ├── merge_pages.py          merge page datasets into one
-│   └── compare_sitemap.py      T2 crawl vs sitemap
+│   ├── compare_sitemap.py      T2 crawl vs sitemap
+│   └── slides-gen/             progress-report deck: deck_tien_do.py + HUST template -> slides/
 ├── dashboard/               crawler dashboard (server.py, data.py, runs.py, index.html)
 ├── deploy/                  deploy.sh and server setup
 ├── search-engine/           Infoseek search engine (its own README)
+├── slides/                 generated slide decks (báo cáo tiến độ)
 └── tests/
 ```
 
