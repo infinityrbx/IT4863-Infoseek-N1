@@ -11,7 +11,7 @@ Steps (each one is a report section):
   1. drop exact duplicates (same main text) and near duplicates (same title, MinHash Jaccard >= 0.9)
   2. collect anchor text of links pointing to each page (generic anchors like "Chi tiết" dropped)
   3. in-link count per page: distinct indexed pages linking to it (V4's static quality g(d), Ch04 s.5).
-     PageRank (Ch11) is off; --pagerank computes it for the hidden runs R4/R5
+     and PageRank (Ch11) for runs R4/R5 (--no-pagerank skips it)
   4. Vietnamese word segmentation with pyvi for the *_seg fields
   5. bulk index
   6. cosine norms ||d|| per zone for SMART lnc.ltc (Ch04), from Elasticsearch's own term vectors
@@ -212,8 +212,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="index only the first N pages (trial)")
     ap.add_argument("--no-seg", action="store_true", help="skip pyvi word segmentation (faster)")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
-    ap.add_argument("--pagerank", action="store_true",
-                    help="also compute PageRank (Ch11), only used by the hidden runs R4/R5")
+    ap.add_argument("--no-pagerank", dest="pagerank", action="store_false",
+                    help="skip PageRank (Ch11), which runs R4/R5 use; every page then gets 1.0")
     ap.add_argument("--norms-only", action="store_true", help="only (re)compute the lnc cosine norms")
     args = ap.parse_args()
     t0 = time.time()

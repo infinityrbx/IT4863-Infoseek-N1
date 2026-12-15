@@ -228,7 +228,7 @@ def cmd_fit(a):
 
 
 def cmd_fit_bm25(a):
-    """Hidden runs R3/R4 (BM25): coordinate ascent on the zone boosts, then the PageRank weight."""
+    """Runs R3/R4 (BM25): coordinate ascent on the zone boosts, then the PageRank weight."""
     qs, qrels = judged_queries("train")
     if not qs:
         raise SystemExit("No judged train queries yet.")
@@ -302,7 +302,7 @@ if __name__ == "__main__":
     p.add_argument("--baseline", default=BASELINE_RUN)
     p = sub.add_parser("fit", help="fit V3/V4: zone weights, pivot slope, phrase bonus, g(d) weight")
     p.add_argument("--sweeps", type=int, default=2)
-    p = sub.add_parser("fit-bm25", help="hidden runs: fit R3/R4 zone boosts and PageRank weight")
+    p = sub.add_parser("fit-bm25", help="BM25 runs: fit R3/R4 zone boosts and PageRank weight")
     p.add_argument("--sweeps", type=int, default=2)
     p = sub.add_parser("zone-g", help="closed-form g for title vs body (Ch04 s.7)")
     p.add_argument("--split", default="train", choices=["train", "test", "all"])

@@ -15,12 +15,14 @@ def test_fold_strips_vietnamese_diacritics():
     assert common.terms("Điểm chuẩn, 2025!") == ["diem", "chuan", "2025"]
 
 
-def test_only_chapter4_runs_are_visible(monkeypatch):
+def test_all_runs_are_listed_unless_turned_off(monkeypatch):
     monkeypatch.delenv("INFOSEEK_ALL_RUNS", raising=False)
+    assert list(common.runs()) == ["V1", "V2", "V3", "V4", "R1", "R2", "R3", "R4", "R5"]
+    monkeypatch.setenv("INFOSEEK_ALL_RUNS", "0")
     assert list(common.runs()) == ["V1", "V2", "V3", "V4"]
     assert all(r["sim"] == "lnc" for r in common.runs().values())
     assert common.DEFAULT_RUN == "V4" and common.BASELINE_RUN == "V1"
-    assert list(common.runs(include_hidden=True))[4:] == ["R1", "R2", "R3", "R4", "R5"]   # kept, hidden
+    assert list(common.runs(include_hidden=True))[4:] == ["R1", "R2", "R3", "R4", "R5"]
     monkeypatch.setenv("INFOSEEK_ALL_RUNS", "1")
     assert "R2" in common.runs()
 
@@ -49,7 +51,7 @@ def test_lnc_query_is_sum_of_normalized_zone_cosines(monkeypatch):
     assert "inlinks" in q["script_score"]["script"]["source"]   # g(d) from in-links, not PageRank
 
 
-def test_hidden_r4_adds_pagerank_and_host_filter():
+def test_r4_adds_pagerank_and_host_filter():
     q = common.build_query("điểm chuẩn", common.runs(include_hidden=True)["R4"], host="ts.hust.edu.vn")
     fs = q["function_score"]
     assert fs["functions"][0]["field_value_factor"]["field"] == "pagerank"
@@ -100,7 +102,7 @@ def test_link_parser_reads_anchor_text_and_alt():
     assert [(h, "".join(t).strip(), alt) for h, t, alt in p.links] == [("/ts", "Tuyển sinh", ""), ("x", "", "Logo")]
 
 
-def test_title_suggestions_are_off_by_default(monkeypatch):
+def test_title_suggestions_can_be_turned_off(monkeypatch):
     called = []
     monkeypatch.setattr(common, "es", lambda *a, **k: called.append(a))
     monkeypatch.setattr(common, "SUGGEST_ENABLED", False)
