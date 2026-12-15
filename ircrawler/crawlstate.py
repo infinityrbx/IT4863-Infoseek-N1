@@ -30,6 +30,7 @@ def load_state(path) -> tuple[set[str], list[str], list[str]]:
     with open_text(path) as f:
         for line in f:
             kind, _, value = line.rstrip("\n").partition("\t")
+            value = value.strip()
             if not value:
                 continue
             if kind == "known":

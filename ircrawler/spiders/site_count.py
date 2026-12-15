@@ -155,10 +155,16 @@ class SiteCountSpider(scrapy.Spider):
             self.logger.info("Shard %d/%d: %d of %d seeds, %d frontier links", self.shard[0] + 1, self.shard[1],
                              len(seeds), len(self.seed_urls), len(frontier))
         self.links_seen.update(page_key(u) for u in seeds + frontier)
-        for url in seeds:
-            yield scrapy.Request(url, callback=self.parse, meta={"depth": 0})
-        for url in frontier:
-            yield scrapy.Request(url, callback=self.parse, meta={"depth": 1})
+        # one malformed URL (e.g. a host with a space, from a broken href) must not end the start
+        # requests: an exception here stops Scrapy reading the rest of them
+        for depth, urls in ((0, seeds), (1, frontier)):
+            for url in urls:
+                try:
+                    req = scrapy.Request(url, callback=self.parse, meta={"depth": depth})
+                except ValueError:
+                    self._skip("bad_url", url)
+                    continue
+                yield req
 
     def _follow_ok(self, url: str) -> bool:
         """Frontier filter: in scope, in my shard, not known, not excluded."""
@@ -336,7 +342,15 @@ class SiteCountSpider(scrapy.Spider):
                 self._skip("low_yield_pattern", target)
                 continue
             self.links_seen.add(tkey)
-            yield response.follow(target, callback=self.parse, meta={"depth": depth + 1, "ir_new_link": True})
+            try:
+                # ir_new_link marks the fetch useful for guard.PatternYield. The next page of a listing
+                # doesn't count: otherwise a listing whose articles are all known (crawl state) is walked
+                # to its last page, thousands of fetches for nothing.
+                req = response.follow(target, callback=self.parse, meta={"depth": depth + 1, "ir_new_link": not r})
+            except ValueError:
+                self._skip("bad_url", target)
+                continue
+            yield req
 
     def closed(self, reason):
         summary = {
