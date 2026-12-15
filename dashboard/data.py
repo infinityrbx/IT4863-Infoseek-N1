@@ -70,6 +70,14 @@ def read_json(path: Path | None):
         return None
 
 
+def deletable(p: Path) -> bool:
+    """Files the dashboard may delete: the merge output and pages imported from other machines.
+    Not the index input, not crawl runs (deleted from Crawls), not files that come with the repository."""
+    if p.parent == OUTPUT / "imports":
+        return True
+    return p.parent == OUTPUT and p.name.startswith("merged_pages.")
+
+
 def list_datasets() -> list[dict]:
     out = []
     files = [p for p in OUTPUT.glob("*") if PAGE_FILE.match(p.name)]
@@ -89,7 +97,7 @@ def list_datasets() -> list[dict]:
         else:
             label = p.name
         cached = _cache.get(rel)
-        out.append({"id": rel, "label": label, "kind": kind, "run": run, "bytes": st.st_size, "mtime": st.st_mtime,
+        out.append({"id": rel, "label": label, "kind": kind, "run": run, "deletable": deletable(p), "bytes": st.st_size, "mtime": st.st_mtime,
                     "records": cached["n"] if cached and cached["key"] == (st.st_mtime, st.st_size) else None,
                     "summary": str(summary_for(p).relative_to(CRAWLER)) if summary_for(p) else None})
     return out

@@ -61,6 +61,7 @@ POST = {
     "/api/discover": lambda j: runs.discover(),
     "/api/merge": lambda j: runs.merge(j.get("datasets")),
     "/api/promote_ds": lambda j: runs.promote_dataset(j.get("ds", "")),
+    "/api/delete_ds": lambda j: runs.delete_dataset(j.get("ds", "")),
 }
 
 
