@@ -101,3 +101,29 @@ def test_spider_shard_keeps_only_its_hosts(tmp_path, monkeypatch):
     other = owner % 3 + 1
     urls = [r.url for r in _spider(tmp_path, shard=f"{other}/3").start_requests()]
     assert "https://sdh.hust.edu.vn/" not in urls
+
+
+def test_bad_frontier_url_does_not_end_start_requests(tmp_path, monkeypatch):
+    monkeypatch.setattr("ircrawler.spiders.site_count.configure_urlnorm", lambda settings: None)
+    state = tmp_path / "state.txt.gz"
+    write_state(state, set(), {"https:// sdh.hust.edu.vn/x", "https://hust.edu.vn/new"}, [])
+    sp = _spider(tmp_path)
+    sp.state_path = str(state)
+    monkeypatch.setattr(sp, "_follow_ok", lambda u: True)
+    urls = [r.url for r in sp.start_requests()]
+    assert "https://hust.edu.vn/new" in urls                    # 2026-12-15: ' sdh.hust.edu.vn' ended the frontier
+
+
+def test_next_listing_page_alone_is_not_useful(tmp_path, monkeypatch):
+    """A listing whose articles are all known only links to its next page: that fetch must count as
+    useless, so the pattern guard stops walking the listing (2026-12-15: depth 4162, 18 pages saved)."""
+    monkeypatch.setattr("ircrawler.spiders.site_count.configure_urlnorm", lambda settings: None)
+    sp = _spider(tmp_path)
+    list(sp.start_requests())
+    body = ('<html><head><title>Tin tức</title></head><body><a href="/known">k</a>'
+            '<a href="/tin-tuc?page=3">next</a></body></html>').encode()
+    url = "https://hust.edu.vn/tin-tuc?page=2"
+    resp = HtmlResponse(url, body=body, encoding="utf-8", request=Request(url, meta={"depth": 3}))
+    out = [o for o in sp.parse(resp) if isinstance(o, Request)]
+    assert [o.url for o in out] == ["https://hust.edu.vn/tin-tuc?page=3"]   # still followed ...
+    assert sp.pattern_yield.data["hust.edu.vn/tin-tuc?page"] == [1, 0]     # ... but not useful
