@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import merge_pages  # noqa: E402
@@ -68,3 +70,29 @@ def test_merge_labels_sources_and_drops_trap_pages(tmp_path):
     assert [i["dropped_by_rules"] for i in s["inputs"]] == [1, 1]
     assert len(merge_pages.merge([run, imp], tmp_path / "all_pages.jsonl", apply_rules=False)["inputs"]) == 2
     assert sum(1 for _ in (tmp_path / "all_pages.jsonl").open()) == 5
+
+
+def test_update_index_adds_new_pages_and_keeps_old(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import update_index
+    out = tmp_path / "output"
+    out.mkdir()
+    main = out / "hust_pages.jsonl"
+    main.write_text("\n".join(json.dumps(r) for r in [
+        {"url": "https://a.hust.edu.vn/1", "status": 200, "text": "old", "source": "run R1"},
+        {"url": "https://a.hust.edu.vn/2", "status": 200, "text": "only in the index"}]) + "\n")
+    new = out / "runs" / "R2" / "pages.jsonl"
+    new.parent.mkdir(parents=True)
+    new.write_text("\n".join(json.dumps(r) for r in [
+        {"url": "https://a.hust.edu.vn/1", "status": 200, "text": "newer and longer"},
+        {"url": "https://a.hust.edu.vn/3", "status": 200, "text": "new page"}]) + "\n")
+    s = update_index.update([new], output=out)
+    recs = {r["url"]: r for r in map(json.loads, main.read_text().splitlines())}
+    assert s["pages"] == 3 and len(recs) == 3
+    assert recs["https://a.hust.edu.vn/1"]["source"] == "run R2"          # better copy wins
+    assert recs["https://a.hust.edu.vn/2"]["source"] == "main index"      # old page kept
+    assert recs["https://a.hust.edu.vn/3"]["source"] == "run R2"
+    assert (out / "hust_pages.prev.jsonl").exists()
+    assert json.loads((out / "index_input.json").read_text())["source"] == "main index + run R2"
+    with pytest.raises(ValueError):
+        update_index.update([main], output=out)

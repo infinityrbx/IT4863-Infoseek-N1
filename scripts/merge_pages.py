@@ -59,11 +59,14 @@ def _rank(rec: dict, order: int):
     return (rec.get("status") == 200, text_chars, rec.get("fetched_at") or "", -order)
 
 
-def merge(inputs: list[Path], out: Path, apply_rules: bool = True) -> dict:
+def merge(inputs: list[Path], out: Path, apply_rules: bool = True, labels: dict | None = None,
+          summary_path: Path | None = None) -> dict:
+    """labels: input path -> source label, instead of source_label(path).
+    summary_path: where to write the summary, instead of <stem>_summary.json next to OUT."""
     best: dict[str, tuple] = {}        # key -> (rank, input index, record)
     stats = []
     for n, path in enumerate(inputs):
-        label = source_label(path)
+        label = (labels or {}).get(path) or source_label(path)
         s = {"input": str(path), "source": label, "read": 0, "bad_lines": 0, "no_url": 0, "dropped_by_rules": 0,
              "new": 0, "replaced": 0, "duplicates": 0}
         with _open(path) as f:
@@ -117,7 +120,7 @@ def merge(inputs: list[Path], out: Path, apply_rules: bool = True) -> dict:
                "content_pages_by_source": dict(by_source.most_common()),
                "content_pages_by_host": dict(by_host.most_common())}
     stem = out.name.split(".")[0].removesuffix("_pages")
-    (out.parent / f"{stem}_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    (summary_path or out.parent / f"{stem}_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
 
 

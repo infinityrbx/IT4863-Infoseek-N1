@@ -269,3 +269,18 @@ def test_index_report(tmp_path, monkeypatch):
     assert [d["url"] for d in r["duplicates"]] == ["e", "c", "a"]      # near first, least similar first
     assert r["pages_by_source"][0] == ["run 1", 5]
     assert data.index_report(max_pairs=1)["duplicates"] == [r["duplicates"][0]]
+
+
+def test_add_to_index_job(crawler, monkeypatch):
+    out = crawler / "output"
+    (out / "imports").mkdir()
+    (out / "imports" / "mac_pages.jsonl").write_text('{"url": "https://ts.hust.edu.vn/z", "status": 200}\n')
+    (out / "hust_pages.jsonl").write_text('{"url": "https://ts.hust.edu.vn/a", "status": 200}\n')
+    launched = {}
+    monkeypatch.setattr(runs, "_launch", lambda meta, cmd, cwd: launched.update(cmd=cmd, meta=meta))
+    meta = runs.add_to_index(["output/imports/mac_pages.jsonl"])
+    assert meta["kind"] == "add_index"
+    assert launched["cmd"][1:3] == ["scripts/update_index.py", "output/imports/mac_pages.jsonl"]
+    for bad in (["output/hust_pages.jsonl"], ["output/sitemap_urls.jsonl"], []):
+        with pytest.raises(ValueError):
+            runs.add_to_index(bad)

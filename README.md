@@ -25,7 +25,7 @@ python dashboard/server.py            # http://127.0.0.1:8089/
 | Overview | every pages file in `output/` and every dashboard job, with record counts |
 | Pages | the pages of one crawl: search (diacritics optional), filter by host, depth, status, language, short text, duplicates; click a page for its text, metadata, headings and links |
 | Analysis | pages per host, link depth, fetches per hour, text length, HTTP status, skipped URLs by reason, language, external hosts, groups of identical text; coverage against `sitemap_urls.jsonl` with the Lincoln–Petersen estimate |
-| Crawls | start any of the four spiders with its options and a page/time limit; pause (Ctrl+C once, the queue is kept in `job/`), resume, stop, kill; live log and counters. *Use for index* copies a finished `hust` crawl to `output/hust_pages.jsonl` (the old one is kept as `hust_pages.prev.jsonl`), and *Rebuild search index* runs `search-engine/build_index.py` |
+| Crawls | start any of the four spiders with its options and a page/time limit; pause (Ctrl+C once, the queue is kept in `job/`), resume, stop, kill; live log and counters. *Add to index* merges a finished or paused `hust` crawl into the main index file `output/hust_pages.jsonl` and rebuilds the search index (see Main index below), and *Rebuild search index* runs `search-engine/build_index.py` |
 
 Each job lives in `output/runs/<id>/` (`run.json`, `crawl.log`, `pages.jsonl`, the spider's summary and skipped files, and the `job/` queue). One job runs at a time, and the politeness settings below can't be changed from the dashboard.
 
@@ -140,9 +140,22 @@ python -m scrapy crawl hust -a start=https://ts.hust.edu.vn/ -a domains=ts.hust.
 scp output/mac_pages.jsonl infinity-server:infoseek/crawler/output/imports/
 ```
 
-Then in the dashboard's Overview, tick the server crawl and `imports/mac_pages.jsonl`, press
-**Merge selected** (or run `python scripts/merge_pages.py output/merged_pages.jsonl IN1 IN2 ...`),
-press **Use for index** on `merged_pages.jsonl`, and **Rebuild search index** in Crawls.
+Then in the dashboard's Overview, press **Add to index** on `imports/mac_pages.jsonl`.
+
+### Main index
+
+`output/hust_pages.jsonl` is the main index: the one file `search-engine/build_index.py` reads.
+New outputs are added to it instead of replacing it. **Add to index** (on a dataset or a crawl, or
+tick several and **Add selected to index**) runs
+
+```bash
+python scripts/update_index.py output/runs/<id>/pages.jsonl [more ...]
+```
+
+which moves the main file to `hust_pages.prev.jsonl`, merges it with the new files into a new
+`hust_pages.jsonl` (pages already in the index stay), writes `output/index_input.json` and
+`output/index_merge_summary.json`, and runs `build_index.py`. **Replace index** makes one file the
+whole index instead; **Merge selected** only writes `merged_pages.jsonl` to look at first.
 The merge keeps one record per page (same `page_key`): an HTTP 200 over anything else, then the
 copy with more text, then the newest fetch.
 

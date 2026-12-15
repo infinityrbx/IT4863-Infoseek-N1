@@ -467,11 +467,52 @@ def save_import(name: str, stream, length: int) -> dict:
     return {"saved": str(dest.relative_to(CRAWLER)), "bytes": length}
 
 
+def _search_python() -> Path:
+    py = SEARCH_ENGINE / ".venv-docker" / "bin" / "python"
+    return py if py.exists() else Path(sys.executable)
+
+
+def add_to_index(datasets: list) -> dict:
+    """Merge new page datasets into the main index file (output/hust_pages.jsonl) and rebuild the
+    search index, as one job (scripts/update_index.py). Pages already in the index stay."""
+    from data import resolve
+    if isinstance(datasets, str):
+        datasets = [datasets]
+    if not isinstance(datasets, list) or not datasets:
+        raise ValueError("pick a dataset to add")
+    paths = [resolve(str(d)) for d in datasets]            # refuses anything outside output/
+    if len(set(paths)) != len(paths):
+        raise ValueError("a dataset is listed twice")
+    for p in paths:
+        if p.resolve() in (INDEX_INPUT.resolve(), INDEX_INPUT.with_name("hust_pages.prev.jsonl").resolve()):
+            raise ValueError("that is the main index file itself")
+        if p.name.startswith(("sitemap_urls", "site_count_pages")):
+            raise ValueError("only hust pages (with page text) can feed the index")
+        if p.parent.parent == RUNS:
+            meta = read(p.parent.name)
+            if meta.get("spider") != "hust":
+                raise ValueError("only a hust crawl has the page text the index needs")
+            if meta.get("state") in ("running", "pausing", "stopping"):
+                raise RuntimeError("wait for the run to pause or finish")
+    with _lock:
+        if any(p.poll() is None for p in _procs.values()):
+            raise RuntimeError("another run is still going")
+        rid = datetime.now().strftime("%Y%m%d-%H%M%S-") + "addindex"
+        (RUNS / rid).mkdir(parents=True)
+        rel = [str(p.relative_to(CRAWLER)) for p in paths]
+        meta = {"id": rid, "kind": "add_index", "spider": None, "args": {"inputs": rel}, "limits": {}, "created": now(),
+                "output": str(INDEX_INPUT.relative_to(CRAWLER))}
+        cmd = [sys.executable, "scripts/update_index.py", *rel, "--search-engine", str(SEARCH_ENGINE),
+               "--python", str(_search_python())]
+        if not (SEARCH_ENGINE / "build_index.py").exists():
+            cmd.append("--no-reindex")
+        _launch(meta, cmd, CRAWLER)
+        return meta
+
+
 def reindex() -> dict:
     """Rebuild the Elasticsearch index with search-engine/build_index.py, as a job with its own log."""
-    py = SEARCH_ENGINE / ".venv-docker" / "bin" / "python"
-    if not py.exists():
-        py = Path(sys.executable)
+    py = _search_python()
     if not (SEARCH_ENGINE / "build_index.py").exists():
         raise RuntimeError(f"no search engine at {SEARCH_ENGINE}")
     with _lock:

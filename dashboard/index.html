@@ -162,11 +162,12 @@
     <div class="grid g2" style="grid-template-columns:repeat(auto-fit,minmax(min(560px,100%),1fr))">
       <div class="card">
         <div class="row" style="justify-content:space-between"><h3 style="margin:0">Crawl outputs</h3>
-          <button class="btn" id="mergeBtn" disabled title="Combine the ticked datasets into output/merged_pages.jsonl, one record per page">Merge selected</button></div>
+          <div class="row"><button class="btn" id="mergeBtn" disabled title="Combine the ticked datasets into output/merged_pages.jsonl, one record per page">Merge selected</button>
+          <button class="btn primary" id="addIdxBtn" disabled title="Merge the ticked datasets into the main index file and rebuild the search index">Add selected to index</button></div></div>
         <div class="tscroll"><table class="dsTbl"><thead><tr><th></th><th>Dataset</th><th class="num">Records</th><th class="num">Size</th><th>Modified</th></tr></thead>
           <tbody id="dsTable"></tbody></table></div>
         <div class="msg" id="dsMsg"></div>
-        <p class="faint" style="font-size:12.5px">Merge: tick the server crawl and the pages imported from another machine (<span class="mono">output/imports/</span>, e.g. hosts that block the server), then Merge selected. Each page is kept once (HTTP 200, then more text, then newest). Then press Use for index on <span class="mono">merged_pages.jsonl</span> and rebuild the index in Crawls.</p>
+        <p class="faint" style="font-size:12.5px"><b>Main index</b> = <span class="mono">output/hust_pages.jsonl</span>, the one file the search engine is built from. When a crawl finishes (or is paused) or someone uploads pages, press <b>Add to index</b> on it, or tick several and Add selected to index: they are merged into the main index (each page kept once: HTTP 200, then more text, then newest; pages already in the index stay) and the search index is rebuilt. The old file is kept as <span class="mono">hust_pages.prev.jsonl</span>. Replace index makes a file the whole index instead. Merge selected only writes <span class="mono">merged_pages.jsonl</span>, to look at before adding.</p>
       </div>
       <div class="card">
         <h3>Recent jobs</h3>
@@ -186,7 +187,7 @@
           <li>In the crawler folder: <span class="mono">python -m scrapy crawl hust -a state=crawl_state.txt.gz -a shard=1/3 -s JOBDIR=crawls/mine -O output/mine_pages.jsonl</span><br>
             <span class="faint">shard 1/3, 2/3, 3/3 splits the hosts between three people; leave it out to crawl everything new.</span></li>
           <li>Upload the pages: <input type="text" id="upName" placeholder="your name, e.g. ruven" style="width:150px"> <input type="file" id="upFile" accept=".jsonl,.gz"> <button class="btn sm primary" id="upGo">Upload</button></li>
-          <li>Tick the server crawl and your upload above, Merge selected, Use for index, then Rebuild search index.</li>
+          <li>Press Add to index on your upload above.</li>
         </ol>
         <div class="msg" id="upMsg"></div>
       </div>
@@ -368,7 +369,7 @@ const STATE = {running: "run", pausing: "run", stopping: "run", finished: "good"
 const stateBadge = s => `<span class="badge ${STATE[s] ?? ""}">${s === "running" ? '<span class="dot"></span>' : ""}${esc(s)}</span>`;
 
 const fold = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-const jobName = x => x.kind === "reindex" ? "rebuild index" : x.kind === "discover" ? "find subdomains" : x.kind === "merge" ? "merge datasets" : x.spider;
+const jobName = x => x.kind === "reindex" ? "rebuild index" : x.kind === "add_index" ? "add to index" : x.kind === "discover" ? "find subdomains" : x.kind === "merge" ? "merge datasets" : x.spider;
 
 /* ---------------- tabs + state ---------------- */
 let datasets = [], current = null, pg = {offset: 0}, logRun = null, logOffset = 0, runsCache = [];
@@ -411,14 +412,15 @@ async function loadOverview() {
     tile(idx ? (idx.records != null ? fmt(idx.records) : bytes(idx.bytes)) : "–", `search index input <span class="mono">${idx ? esc(idx.id.split("/").pop()) : ""}</span>`) +
     tile(fmt(r.runs.filter(x => x.kind === "crawl").length), "dashboard crawls") +
     tile(r.current ? "running" : lastDone ? when(lastDone.ended) : "–", r.current ? esc(r.current) : "last finished job");
-  const idxable = d => d.kind === "pages" && !/(^|\/)(sitemap_urls|site_count_pages)/.test(d.id) && !/hust_pages\.jsonl$/.test(d.id);
+  const isMain = d => d.id === "output/hust_pages.jsonl";
+  const idxable = d => d.kind === "pages" && !/(^|\/)(sitemap_urls|site_count_pages)/.test(d.id) && !/hust_pages(\.prev)?\.jsonl$/.test(d.id) && (!d.run || /\(hust\)$/.test(d.label));
   $("#dsTable").innerHTML = datasets.map(d => `<tr>
       <td>${d.kind === "pages" ? `<input type="checkbox" class="dsPick" value="${esc(d.id)}" aria-label="Pick for merge">` : ""}</td>
-      <td class="dsName"><div class="ellip" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono dsPath">${esc(d.id)}</div>
-        <div class="acts dsActs"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}${d.deletable ? `<button class="btn sm" data-delete-ds="${esc(d.id)}" title="Delete this file from the server">Delete</button>` : ""}</div></td>
+      <td class="dsName"><div class="ellip" title="${esc(d.id)}">${esc(d.label)}${isMain(d) ? ' <span class="badge good">main index</span>' : ""}</div><div class="faint mono dsPath">${esc(d.id)}</div>
+        <div class="acts dsActs"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) ? `<button class="btn sm primary" data-add-ds="${esc(d.id)}" title="Merge into the main index file and rebuild the search index">Add to index</button>` : ""}${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}" title="Make this file the whole index (the main index is kept as hust_pages.prev.jsonl)">Replace index</button>` : ""}${d.deletable ? `<button class="btn sm" data-delete-ds="${esc(d.id)}" title="Delete this file from the server">Delete</button>` : ""}</div></td>
       <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
-  $("#mergeBtn").disabled = true;
+  $("#mergeBtn").disabled = true; $("#addIdxBtn").disabled = true;
   $("#ovRuns").innerHTML = r.runs.slice(0, 8).map(x => `<tr class="click" data-log="${esc(x.id)}"><td>${esc(jobName(x))}<div class="faint mono">${esc(x.id)}</div></td>
       <td>${stateBadge(x.state)}</td><td class="num">${fmt(x.progress.saved)}</td><td>${when(x.created)}</td></tr>`).join("")
     || `<tr><td colspan="4" class="empty">No jobs started from the dashboard yet.</td></tr>`;
@@ -472,7 +474,16 @@ $("#upGo").onclick = async () => {
 };
 
 /* ---------------- merge ---------------- */
-$("#dsTable").addEventListener("change", () => { $("#mergeBtn").disabled = document.querySelectorAll(".dsPick:checked").length < 2; });
+$("#dsTable").addEventListener("change", () => {
+  const picked = [...document.querySelectorAll(".dsPick:checked")].map(c => c.value);
+  $("#mergeBtn").disabled = picked.length < 2;
+  $("#addIdxBtn").disabled = !picked.length || picked.some(v => /hust_pages(\.prev)?\.jsonl$/.test(v));
+});
+async function addToIndex(list) {
+  try { const r = await post("add_to_index", {datasets: list}); [$("#dsMsg"), $("#runMsg")].forEach(m => say(m, `Adding ${list.length > 1 ? list.length + " datasets" : list[0]} to the main index, then rebuilding the search index. Search keeps answering from the old index until it finishes; the log is in Crawls.`)); await loadRuns(); openLog(r.id); loadOverview(); }
+  catch (err) { [$("#dsMsg"), $("#runMsg")].forEach(m => say(m, err.message, "err")); }
+}
+$("#addIdxBtn").onclick = () => addToIndex([...document.querySelectorAll(".dsPick:checked")].map(c => c.value));
 $("#mergeBtn").onclick = async () => {
   const picked = [...document.querySelectorAll(".dsPick:checked")].map(c => c.value);
   try { const r = await post("merge", {datasets: picked}); say($("#dsMsg"), `Merging ${picked.length} datasets into ${r.output}. The log is in Crawls.`); await loadRuns(); openLog(r.id); }
@@ -486,8 +497,10 @@ $("#dsTable").addEventListener("click", async e => {
     catch (err) { say($("#dsMsg"), err.message, "err"); }
     return;
   }
+  const add = e.target.closest("[data-add-ds]");
+  if (add) { if (armed(add)) addToIndex([add.dataset.addDs]); return; }
   const b = e.target.closest("[data-promote-ds]"); if (!b || !armed(b)) return;
-  try { await post("promote_ds", {ds: b.dataset.promoteDs}); say($("#dsMsg"), `${b.dataset.promoteDs} is now the index input. Rebuild the search index in Crawls to use it.`); loadOverview(); }
+  try { await post("promote_ds", {ds: b.dataset.promoteDs}); say($("#dsMsg"), `${b.dataset.promoteDs} is now the whole main index. Rebuild the search index in Crawls to use it.`); loadOverview(); }
   catch (err) { say($("#dsMsg"), err.message, "err"); }
 });
 
@@ -688,7 +701,7 @@ function actions(x) {
   if (live) out.push(b("kill", "Kill", "danger"));
   if (!live && x.kind === "crawl" && ["paused", "interrupted", "stopped", "killed", "failed"].includes(x.state)) out.push(b("resume", "Resume"));
   if (!live && x.kind === "crawl" && x.progress.saved) out.push(`<button class="btn sm" data-open="pages" data-ds="output/runs/${esc(x.id)}/pages.jsonl">Browse</button>`, `<button class="btn sm" data-open="analysis" data-ds="output/runs/${esc(x.id)}/pages.jsonl">Analyse</button>`);
-  if (!live && x.spider === "hust" && x.progress.saved && !x.promoted) out.push(b("promote", "Use for index"));
+  if (!live && x.spider === "hust" && x.progress.saved) out.push(`<button class="btn sm primary" data-add-ds="output/runs/${esc(x.id)}/pages.jsonl">Add to index</button>`);
   if (!live && !x.promoted) out.push(b("delete", "Delete", "danger"));
   return out.join("");
 }
@@ -712,6 +725,8 @@ async function loadRuns() {
   else if (logRun) renderRunTiles();
 }
 $("#runRows").onclick = async e => {
+  const add = e.target.closest("[data-add-ds]");
+  if (add) { if (armed(add)) addToIndex([add.dataset.addDs]); return; }
   const btn = e.target.closest("button[data-act]");
   if (btn) {
     const act = btn.dataset.act;
@@ -758,7 +773,7 @@ async function pollLog() {
 function setLive(r) {
   const cur = r.runs.find(x => x.id === r.current);
   $("#live").classList.toggle("on", !!cur);
-  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : cur.kind === "discover" ? "finding subdomains" : cur.kind === "merge" ? "merging datasets" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
+  if (cur) $("#liveText").textContent = cur.kind === "reindex" ? "rebuilding index" : cur.kind === "discover" ? "finding subdomains" : cur.kind === "merge" ? "merging datasets" : cur.kind === "add_index" ? "adding to index" : `${cur.spider}: ${fmt(cur.progress.saved || 0)} saved`;
 }
 setInterval(async () => {
   const tab = location.hash.slice(1) || "overview";
