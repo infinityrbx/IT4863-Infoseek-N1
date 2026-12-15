@@ -415,7 +415,7 @@ async function loadOverview() {
   $("#dsTable").innerHTML = datasets.map(d => `<tr>
       <td>${d.kind === "pages" ? `<input type="checkbox" class="dsPick" value="${esc(d.id)}" aria-label="Pick for merge">` : ""}</td>
       <td class="dsName"><div class="ellip" title="${esc(d.id)}">${esc(d.label)}</div><div class="faint mono dsPath">${esc(d.id)}</div>
-        <div class="acts dsActs"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}</div></td>
+        <div class="acts dsActs"><button class="btn sm" data-open="pages" data-ds="${esc(d.id)}">Browse</button><button class="btn sm" data-open="analysis" data-ds="${esc(d.id)}">Analyse</button>${idxable(d) && !d.run ? `<button class="btn sm" data-promote-ds="${esc(d.id)}">Use for index</button>` : ""}${d.deletable ? `<button class="btn sm" data-delete-ds="${esc(d.id)}" title="Delete this file from the server">Delete</button>` : ""}</div></td>
       <td class="num">${d.records != null ? fmt(d.records) : '<span class="faint">…</span>'}</td><td class="num" style="white-space:nowrap">${bytes(d.bytes)}</td><td style="white-space:nowrap">${when(d.mtime)}</td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">No crawl output yet.</td></tr>`;
   $("#mergeBtn").disabled = true;
@@ -479,6 +479,13 @@ $("#mergeBtn").onclick = async () => {
   catch (err) { say($("#dsMsg"), err.message, "err"); }
 };
 $("#dsTable").addEventListener("click", async e => {
+  const del = e.target.closest("[data-delete-ds]");
+  if (del) {
+    if (!armed(del)) return;
+    try { await post("delete_ds", {ds: del.dataset.deleteDs}); say($("#dsMsg"), `Deleted ${del.dataset.deleteDs}.`); loadOverview(); }
+    catch (err) { say($("#dsMsg"), err.message, "err"); }
+    return;
+  }
   const b = e.target.closest("[data-promote-ds]"); if (!b || !armed(b)) return;
   try { await post("promote_ds", {ds: b.dataset.promoteDs}); say($("#dsMsg"), `${b.dataset.promoteDs} is now the index input. Rebuild the search index in Crawls to use it.`); loadOverview(); }
   catch (err) { say($("#dsMsg"), err.message, "err"); }

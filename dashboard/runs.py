@@ -358,6 +358,23 @@ def merge(datasets: list) -> dict:
         return meta
 
 
+def delete_dataset(ds: str) -> dict:
+    """Delete a merged or imported pages file (and its summary). Refuses everything else."""
+    from data import _cache, deletable, resolve, summary_for
+    p = resolve(ds)
+    if not deletable(p):
+        raise RuntimeError("only merged_pages and files in output/imports/ can be deleted here")
+    with _lock:
+        if any(proc.poll() is None for proc in _procs.values()):
+            raise RuntimeError("a job is running; delete when it has finished")
+        summ = summary_for(p)
+        p.unlink()
+        if summ is not None and summ.exists():
+            summ.unlink()
+        _cache.pop(ds, None)
+    return {"ok": True, "deleted": ds}
+
+
 def promote_dataset(ds: str) -> dict:
     """Make any pages dataset (e.g. output/merged_pages.jsonl) the index input; the old input is kept as .prev."""
     from data import resolve

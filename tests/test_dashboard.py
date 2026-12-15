@@ -210,6 +210,27 @@ def test_merge_and_promote_dataset(crawler, monkeypatch):
     assert (crawler / "output" / "hust_pages.prev.jsonl").exists()
 
 
+def test_delete_only_merged_and_imported(crawler):
+    out = crawler / "output"
+    (out / "imports").mkdir()
+    (out / "imports" / "mac_pages.jsonl").write_text('{"url": "https://a"}\n')
+    (out / "merged_pages.jsonl").write_text('{"url": "https://a"}\n')
+    (out / "merged_summary.json").write_text("{}")
+    flags = {d["id"]: d["deletable"] for d in data.list_datasets()}
+    assert flags["output/imports/mac_pages.jsonl"] and flags["output/merged_pages.jsonl"]
+    assert not flags["output/hust_pages.jsonl.gz"] and not flags["output/sitemap_urls.jsonl"]
+    runs.delete_dataset("output/merged_pages.jsonl")
+    assert not (out / "merged_pages.jsonl").exists() and not (out / "merged_summary.json").exists()
+    runs.delete_dataset("output/imports/mac_pages.jsonl")
+    assert not (out / "imports" / "mac_pages.jsonl").exists()
+    for ds in ("output/hust_pages.jsonl.gz", "output/sitemap_urls.jsonl"):
+        with pytest.raises(RuntimeError):
+            runs.delete_dataset(ds)
+    with pytest.raises(ValueError):
+        runs.delete_dataset("../README.md")
+    assert (out / "hust_pages.jsonl.gz").exists()
+
+
 def test_upload_import_and_crawl_state(crawler, monkeypatch):
     import io
     ok = (json.dumps({"url": "https://ts.hust.edu.vn/a", "text": "x"}) + "\n").encode()
