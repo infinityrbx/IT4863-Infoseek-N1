@@ -271,6 +271,9 @@
           <div class="hint">Empty = no limit. A small page limit is a quick sample.</div>
           <label for="cCache">HTTP cache</label>
           <label class="row" style="color:var(--text)"><input type="checkbox" id="cCache"> reuse pages already downloaded (.scrapy/httpcache)</label>
+          <label for="cSkip">Already crawled</label>
+          <div><label class="row" style="color:var(--text)"><input type="checkbox" id="cSkip" checked> skip pages already crawled</label>
+            <div class="hint">Pages in the main index, earlier runs and uploads are not fetched again; the crawl also starts from the links nobody has followed yet. Then press Add to index on the run.</div></div>
           <label for="cNote">Note</label>
           <input type="text" id="cNote" placeholder="optional, e.g. 'sample for report'">
         </div>
@@ -683,7 +686,7 @@ async function renderArgs() {
 $("#cSpider").onchange = renderArgs;
 $("#cStart").onclick = async () => {
   const args = {}; document.querySelectorAll("#cArgs [data-arg]").forEach(i => { if (i.value.trim()) args[i.dataset.arg] = i.value.trim(); });
-  const limits = {pages: $("#cPages").value, minutes: $("#cMinutes").value, cache: $("#cCache").checked ? "1" : ""};
+  const limits = {pages: $("#cPages").value, minutes: $("#cMinutes").value, cache: $("#cCache").checked ? "1" : "", skip_known: $("#cSkip").checked && ["hust", "site_count"].includes($("#cSpider").value) ? "1" : ""};
   try {
     const r = await post("start", {spider: $("#cSpider").value, args, limits, note: $("#cNote").value});
     say($("#cMsg"), `Started ${r.id}.`); await loadRuns(); openLog(r.id);

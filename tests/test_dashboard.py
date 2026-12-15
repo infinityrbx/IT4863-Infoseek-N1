@@ -284,3 +284,18 @@ def test_add_to_index_job(crawler, monkeypatch):
     for bad in (["output/hust_pages.jsonl"], ["output/sitemap_urls.jsonl"], []):
         with pytest.raises(ValueError):
             runs.add_to_index(bad)
+
+
+def test_fresh_crawl_can_skip_known_pages(crawler, monkeypatch):
+    d = crawler / "output" / "runs" / "20260101-000000-hust"
+    cmd = runs.build_command("hust", {}, {"skip_known": "1"}, d)
+    assert "state=output/runs/20260101-000000-hust/crawl_state.txt.gz" in cmd
+    assert not any(c.startswith("state=") for c in runs.build_command("hust", {}, {"skip_known": ""}, d))
+    with pytest.raises(ValueError):
+        runs.build_command("sitemap_urls", {}, {"skip_known": "1"}, d)
+    launched = {}
+    monkeypatch.setattr(runs, "_launch", lambda meta, cmd, cwd: launched.update(cmd=cmd))
+    runs.start("hust", {}, {"skip_known": "1"})
+    sh = launched["cmd"]
+    assert sh[:2] == ["/bin/sh", "-c"] and sh[2].startswith(sys.executable + " scripts/export_crawl_state.py --out output/runs/")
+    assert " && exec " in sh[2] and "crawl_state.txt.gz" in sh[2].split(" && exec ")[1]

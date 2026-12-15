@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -39,6 +40,7 @@ SPIDERS = {
     "sitemap_urls": {"site": "urls"},
 }
 LIMITS = {"pages": "CLOSESPIDER_PAGECOUNT", "minutes": "CLOSESPIDER_TIMEOUT"}
+STATE_FILE = "crawl_state.txt.gz"   # limits.skip_known: the run's own snapshot of what is already crawled
 
 _lock = threading.Lock()
 _procs: dict[str, subprocess.Popen] = {}
@@ -86,13 +88,19 @@ def build_command(spider: str, args: dict, limits: dict, run_dir: Path, resume=F
     if spider != "sitemap_urls":
         cmd += ["-a", f"summary={rel}/{spider}_summary.json"]
     for k, v in (limits or {}).items():
-        if k not in LIMITS and k != "cache":
+        if k not in LIMITS and k not in ("cache", "skip_known"):
             raise ValueError(f"unknown limit: {k}")
         if v in (None, "", 0, "0"):
             continue
         if k == "cache":
             if str(v) in ("1", "true", "True"):
                 cmd += ["-s", "HTTPCACHE_ENABLED=1"]
+            continue
+        if k == "skip_known":
+            if str(v) in ("1", "true", "True"):
+                if spider not in ("hust", "site_count"):
+                    raise ValueError(f"{spider} can't skip known pages")
+                cmd += ["-a", f"state={rel}/{STATE_FILE}"]
             continue
         n = int(_check("int", v))
         cmd += ["-s", f"{LIMITS[k]}={n * 60 if k == 'minutes' else n}"]
@@ -252,6 +260,12 @@ def start(spider: str, args: dict | None = None, limits: dict | None = None, not
         d = RUNS / rid
         cmd = build_command(spider, args or {}, limits or {}, d)  # validates before anything is created
         d.mkdir(parents=True)
+        if str((limits or {}).get("skip_known", "")) in ("1", "true", "True"):
+            # snapshot every page crawled so far (index, runs, imports) and the links nobody followed yet,
+            # then crawl only what is new; a resume reuses the same snapshot
+            export = [sys.executable, "scripts/export_crawl_state.py", "--out", str((d / STATE_FILE).relative_to(CRAWLER)),
+                      "--links", str(SEARCH_ENGINE / "data" / "links.jsonl.gz")]
+            cmd = ["/bin/sh", "-c", f"{shlex.join(export)} && exec {shlex.join(cmd)}"]
         meta = {"id": rid, "kind": "crawl", "spider": spider, "args": args or {}, "limits": limits or {},
                 "note": str(note)[:200], "created": now()}
         _launch(meta, cmd, CRAWLER)
