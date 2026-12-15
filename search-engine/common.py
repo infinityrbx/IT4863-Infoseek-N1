@@ -1,11 +1,11 @@
 """Shared pieces: Elasticsearch access, index settings, and the ranking runs.
 
 Every ranking idea is one entry in runs(), so search.py, the web UI and evaluate.py all rank
-the same way. For now only methods from lecture chapters 4 (term weighting, vector space model)
-and 5 (evaluation) are offered: the visible runs V1-V4 are SMART lnc.ltc cosine scoring with
+the same way. The main runs use methods from lecture chapters 4 (term weighting, vector space model)
+and 5 (evaluation): V1-V4 are SMART lnc.ltc cosine scoring with
 pivoted length normalization, weighted zone scoring, a phrase-first query parser and the static
 quality net score g(d) + sim(q, d). The earlier runs R1-R5 (BM25 from Ch07, PageRank feedback
-from Ch06) are kept but hidden: runs(include_hidden=True), or INFOSEEK_ALL_RUNS=1.
+from Ch06) are listed after them; INFOSEEK_ALL_RUNS=0 hides them again.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ LNC_WEIGHT = "return query.boost * Math.log10((field.docCount + 0.0) / term.docF
 LNC_TF = "return weight * (1.0 + Math.log10(doc.freq));"
 
 # Each zone is indexed three times: BM25 (the ES default) on the field itself, the old scripted
-# TF-IDF on <field>.vsm (hidden run R1), and SMART lnc.ltc on <field>.lnc (runs V1-V4).
+# TF-IDF on <field>.vsm (run R1), and SMART lnc.ltc on <field>.lnc (runs V1-V4).
 ZONE = {"type": "text", "analyzer": "vi",
         "fields": {"vsm": {"type": "text", "analyzer": "vi", "similarity": "tfidf"},
                    "lnc": {"type": "text", "analyzer": "vi_lnc", "similarity": "lnc_ltc"}}}
@@ -100,7 +100,7 @@ def _weights_file() -> dict:
 
 
 def load_weights():
-    """Zone boosts and PageRank weight of the hidden BM25 runs: fitted (weights.json) or defaults."""
+    """Zone boosts and PageRank weight of the BM25 runs R3-R5: fitted (weights.json) or defaults."""
     w = _weights_file()
     return {**DEFAULT_ZONE_WEIGHTS, **w.get("zones", {})}, w.get("pagerank", DEFAULT_PAGERANK_WEIGHT)
 
@@ -119,9 +119,10 @@ def load_vsm_weights() -> dict:
 
 
 def runs(include_hidden: bool | None = None):
-    """The ranking runs. Only the Ch04 VSM runs are listed unless include_hidden (or INFOSEEK_ALL_RUNS=1)."""
+    """The ranking runs: the Ch04 VSM runs V1-V4, then the earlier runs R1-R5.
+    INFOSEEK_ALL_RUNS=0 (or include_hidden=False) lists only V1-V4."""
     if include_hidden is None:
-        include_hidden = os.environ.get("INFOSEEK_ALL_RUNS") == "1"
+        include_hidden = os.environ.get("INFOSEEK_ALL_RUNS", "1") != "0"
     v = load_vsm_weights()
     visible = {
         "V1": {"desc": "Độ tương tự cosine SMART lnc.ltc, tiêu đề + nội dung (Chương 4, mục 3)", "sim": "lnc",
@@ -143,7 +144,7 @@ def all_runs():
 
 
 def hidden_runs():
-    """Earlier runs outside chapters 4-5 (BM25, PageRank, feedback). Kept so they can come back."""
+    """Earlier runs outside chapters 4-5 (BM25, PageRank, feedback). Listed unless INFOSEEK_ALL_RUNS=0."""
     zones, pr = load_weights()
     return {
         "R1": {"desc": "VSM TF-IDF, title x2 (Ch04)", "sim": "vsm", "zones": {"title": 2, "content": 1},
@@ -315,9 +316,9 @@ def search(q: str, run_name: str = DEFAULT_RUN, k: int = 10, host: str | None = 
     return r["hits"]
 
 
-# Title suggestions are off for now: they are ordered by Elasticsearch's BM25, which is outside
-# lecture chapters 4-5. Set INFOSEEK_SUGGEST=1 to turn them back on (API and UI dropdown).
-SUGGEST_ENABLED = os.environ.get("INFOSEEK_SUGGEST") == "1"
+# Title suggestions as you type (API and UI dropdown). On by default; they are ordered by
+# Elasticsearch's BM25, which is outside lecture chapters 4-5, so INFOSEEK_SUGGEST=0 turns them off.
+SUGGEST_ENABLED = os.environ.get("INFOSEEK_SUGGEST", "1") != "0"
 
 
 def suggest(prefix: str, n: int = 6) -> list[str]:

@@ -49,7 +49,7 @@ python3 search.py "xét tuyển tài năng" --compare   # top 5 of every run sid
 python3 search.py serve                          # http://localhost:8000
 ```
 
-`serve` opens **Infoseek**, the web UI: a home page, results with highlighted snippets and dates, 10 pages of results, a filter by site, and a ranking-run switch. Tick "So sánh với" to show two runs side by side, and "Điểm số" to show each result's score and how far it moved between the two runs (good for the demo). Press `/` to jump to the search box. Title suggestions as you type are off for now, since they are ordered by BM25 (outside chapters 4–5); start the server with `INFOSEEK_SUGGEST=1` to turn them back on. It follows the system light or dark mode and works on a phone.
+`serve` opens **Infoseek**, the web UI: a home page, results with highlighted snippets and dates, 10 pages of results, a filter by site, and a ranking-run switch. Tick "So sánh với" to show two runs side by side, and "Điểm số" to show each result's score and how far it moved between the two runs (good for the demo). Press `/` to jump to the search box. It suggests page titles as you type; these are ordered by BM25 (outside chapters 4–5), so start the server with `INFOSEEK_SUGGEST=0` to turn them off. It follows the system light or dark mode and works on a phone.
 
 ## The ranking runs
 
@@ -72,10 +72,11 @@ V3/V4's zone weights, slope, phrase bonus and w come from `weights.json` once yo
 `evaluate.py fit`; before that they are title 0.3, h1 0.15, description 0.1, anchor 0.15,
 body 0.3, slope 0.75, phrase 0.1 and w = 0.2.
 
-**Hidden runs.** The earlier runs R1–R5 (scripted TF-IDF, BM25 from Ch07, PageRank, pseudo-relevance
-feedback from Ch06) are still in `hidden_runs()` in `common.py`, so they can come back later. Set
-`INFOSEEK_ALL_RUNS=1` to list them in the CLI, the web UI and `evaluate.py`; `evaluate.py fit-bm25`
-fits R3/R4. PageRank (Ch11) is off by default: R4/R5 need an index built with `build_index.py --pagerank`. To try another idea, add an entry to `runs()`.
+**Runs R1–R5.** The earlier runs (scripted TF-IDF, BM25 from Ch07, PageRank, pseudo-relevance
+feedback from Ch06) are in `hidden_runs()` in `common.py` and are listed after V1–V4 in the CLI, the
+web UI and `evaluate.py`; set `INFOSEEK_ALL_RUNS=0` to show only V1–V4. `evaluate.py fit-bm25`
+fits R3/R4. `build_index.py` computes PageRank (Ch11) for R4/R5; `--no-pagerank` skips it, and every
+page then gets 1.0, so R4 ranks like R3. To try another idea, add an entry to `runs()`.
 
 ## Evaluate
 
@@ -115,7 +116,7 @@ python -m pytest search-engine/tests    # from the repository root; no Elasticse
 
 ```text
 search-engine/
-├── common.py            ES access, index settings, ranking runs V1-V4 (R1-R5 hidden)
+├── common.py            ES access, index settings, ranking runs V1-V4 and R1-R5
 ├── links_from_cache.py  link graph + anchors from the crawl cache (stdlib only)
 ├── build_index.py       duplicates, anchors, in-link counts, pyvi, bulk index
 ├── search.py            CLI, web server (search + judging)

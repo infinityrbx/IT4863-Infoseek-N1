@@ -2,7 +2,7 @@
 
     python3 search.py "điểm chuẩn 2025"              # run V4 (default), top 10
     python3 search.py "hoc phi" --run V1 -k 5         # any run V1-V4 (chapter 4 vector space model)
-    INFOSEEK_ALL_RUNS=1 python3 search.py "hoc phi" --run R2   # the hidden BM25 runs R1-R5
+    python3 search.py "hoc phi" --run R2   # the earlier BM25 runs R1-R5 (INFOSEEK_ALL_RUNS=0 hides them)
     python3 search.py "hoc phi" --compare             # top 5 of every run side by side
     python3 search.py serve [PORT]                    # http://localhost:8000 (search) and /judge (relevance judging)
     INFOSEEK_BIND=0.0.0.0 python3 search.py serve     # listen on every network interface (server deploy)
@@ -109,7 +109,7 @@ def serve(port=8000, bind=None):
                                         highlight=("<mark>", "</mark>", "html"), offset=int(p.get("from", 0))))
             if u.path == "/api/features":   # what the UI should show
                 return self.send({"suggest": common.SUGGEST_ENABLED})
-            if u.path == "/api/suggest":   # off unless INFOSEEK_SUGGEST=1 (see common.SUGGEST_ENABLED)
+            if u.path == "/api/suggest":   # on unless INFOSEEK_SUGGEST=0 (see common.SUGGEST_ENABLED)
                 if not common.SUGGEST_ENABLED:
                     return self.send_error(404, "title suggestions are off")
                 return self.send(suggest(p.get("q", "")))
