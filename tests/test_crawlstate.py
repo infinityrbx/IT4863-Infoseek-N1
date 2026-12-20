@@ -127,3 +127,16 @@ def test_next_listing_page_alone_is_not_useful(tmp_path, monkeypatch):
     out = [o for o in sp.parse(resp) if isinstance(o, Request)]
     assert [o.url for o in out] == ["https://hust.edu.vn/tin-tuc?page=3"]   # still followed ...
     assert sp.pattern_yield.data["hust.edu.vn/tin-tuc?page"] == [1, 0]     # ... but not useful
+
+
+def test_refetched_known_pages_do_not_stop_their_pattern(tmp_path, monkeypatch):
+    """Known pages fetched near a seed (for their links) must not count as useless fetches, or the
+    pattern of new articles next to them is stopped (2026-12-15: 78 patterns, 15,640 links dropped)."""
+    monkeypatch.setattr("ircrawler.spiders.site_count.configure_urlnorm", lambda settings: None)
+    sp = _spider(tmp_path)
+    list(sp.start_requests())
+    body = ('<html><head><title>T</title></head><body><p>' + "nội dung " * 50 + '</p></body></html>').encode()
+    resp = HtmlResponse("https://hust.edu.vn/known", body=body, encoding="utf-8",
+                        request=Request("https://hust.edu.vn/known", meta={"depth": 1}))
+    list(sp.parse(resp))
+    assert sp.pattern_yield.data == {}
