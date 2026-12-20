@@ -142,6 +142,24 @@ scp output/mac_pages.jsonl infinity-server:infoseek/crawler/output/imports/
 
 Then in the dashboard's Overview, press **Add to index** on `imports/mac_pages.jsonl`.
 
+### Pages only in the sitemap
+
+Some pages are listed in `sitemap.xml` but no link reaches them (in the T2 numbers, ~1,500 of the
+sitemap's 4,011 URLs were never found by the link crawl). A crawl started with the crawl state
+fetches those too:
+
+- `scripts/export_crawl_state.py` (and so *Skip pages already crawled* in the dashboard) adds every
+  URL from `output/sitemap_urls.jsonl` and the newest dashboard `sitemap_urls` run that is not
+  already crawled and not skipped as `sitemap` lines. The crawl requests them first, before the other
+  frontier links, so even a crawl stopped early gets them. The export prints `sitemap_listed` and
+  `sitemap_not_crawled`.
+- Without the state, pass the list yourself: `-a sitemap=output/sitemap_urls.jsonl` (URLs with a
+  `skip_reason` are left out) or `-a sitemap=output/only_in_sitemap.txt` (one URL per line).
+
+To refresh the list first, run the `sitemap_urls` spider (a few requests; in the dashboard, start
+`sitemap_urls` in Crawls). Then start a `hust` crawl with *Skip pages already crawled* and press
+**Add to index** when it is done.
+
 ### Main index
 
 `output/hust_pages.jsonl` is the main index: the one file `search-engine/build_index.py` reads.

@@ -127,3 +127,40 @@ def test_next_listing_page_alone_is_not_useful(tmp_path, monkeypatch):
     out = [o for o in sp.parse(resp) if isinstance(o, Request)]
     assert [o.url for o in out] == ["https://hust.edu.vn/tin-tuc?page=3"]   # still followed ...
     assert sp.pattern_yield.data["hust.edu.vn/tin-tuc?page"] == [1, 0]     # ... but not useful
+
+
+def test_export_adds_sitemap_urls_not_crawled(tmp_path):
+    """Pages only in sitemap.xml (no link reaches them) go into the state first, known ones don't."""
+    out = tmp_path / "output"
+    run = out / "runs" / "20261220-010000-sitemap_urls"
+    run.mkdir(parents=True)
+    (out / "hust_pages.jsonl").write_text(json.dumps({"url": "https://hust.edu.vn/a",
+                                                       "links": ["https://hust.edu.vn/linked"]}) + "\n")
+    rows = [{"url": "https://hust.edu.vn/a/", "skip_reason": None},           # in the index already
+            {"url": "https://hust.edu.vn/orphan", "skip_reason": None},
+            {"url": "https://hust.edu.vn/linked", "skip_reason": None},       # also a frontier link
+            {"url": "https://hust.edu.vn/tag/x", "skip_reason": "tag_archive"}]
+    (out / "sitemap_urls.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[:2]))
+    (run / "pages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[2:]))
+    s = export_crawl_state.export(out, tmp_path / "state.txt.gz", None)
+    known, frontier, _ = load_state(tmp_path / "state.txt.gz")
+    assert known == {"https://hust.edu.vn/a"}                     # the sitemap run is not a crawl
+    assert frontier == ["https://hust.edu.vn/linked", "https://hust.edu.vn/orphan"]
+    assert s["sitemap_listed"] == 3 and s["sitemap_not_crawled"] == 2 and s["frontier"] == 0
+    lines = gzip.open(tmp_path / "state.txt.gz", "rt").read().splitlines()
+    assert "sitemap\thttps://hust.edu.vn/orphan" in lines and not any(l.startswith("frontier") for l in lines)
+
+
+def test_sitemap_urls_come_before_links(tmp_path):
+    p = tmp_path / "s.txt.gz"
+    write_state(p, set(), {"https://hust.edu.vn/a", "https://hust.edu.vn/z"}, [], sitemap={"https://hust.edu.vn/z"})
+    assert load_state(p)[1] == ["https://hust.edu.vn/z", "https://hust.edu.vn/a"]
+
+
+def test_spider_sitemap_option(tmp_path, monkeypatch):
+    monkeypatch.setattr("ircrawler.spiders.site_count.configure_urlnorm", lambda settings: None)
+    smap = tmp_path / "only_in_sitemap.txt"
+    smap.write_text("# from compare_sitemap.py\nhttps://hust.edu.vn/orphan\nhttps://hust.edu.vn/known\n")
+    urls = [r.url for r in _spider(tmp_path, sitemap=str(smap)).start_requests()]
+    assert urls == ["https://hust.edu.vn/", "https://sdh.hust.edu.vn/", "https://hust.edu.vn/orphan",
+                    "https://hust.edu.vn/new"]                    # known page from the sitemap: skipped
