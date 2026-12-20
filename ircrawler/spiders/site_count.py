@@ -236,8 +236,10 @@ class SiteCountSpider(scrapy.Spider):
             if isinstance(out, dict) or (isinstance(out, scrapy.Request) and out.meta.get("ir_new_link")):
                 useful = True
             yield out
-        if response.meta.get("depth", 0) > 0:
-            first_url = (response.meta.get("redirect_urls") or [response.request.url])[0]
+        first_url = (response.meta.get("redirect_urls") or [response.request.url])[0]
+        # A known page (crawl state) refetched near a seed is fetched on purpose, for its links; it is
+        # never saved, so counting it would stop the pattern of the very articles we are looking for.
+        if response.meta.get("depth", 0) > 0 and page_key(first_url) not in self.known:
             self.pattern_yield.record(first_url, useful)
 
     def _parse(self, response):
