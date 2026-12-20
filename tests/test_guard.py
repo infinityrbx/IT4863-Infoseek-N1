@@ -10,7 +10,7 @@ from scrapy.http import Request, Response
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ircrawler.filters import skip_reason_for_url  # noqa: E402
-from ircrawler.guard import CrawlGuardMiddleware, PatternYield, pattern_key  # noqa: E402
+from ircrawler.guard import CrawlGuardMiddleware, ExcludedHostsMiddleware, PatternYield, pattern_key  # noqa: E402
 
 
 def test_trap_rules_from_the_last_crawl():
@@ -106,3 +106,17 @@ def test_cached_responses_do_not_reset_host_failures():
         mw.process_response(_req("https://ts.hust.edu.vn/c"), Response("https://ts.hust.edu.vn/c", status=200,
                                                                        flags=["cached"]))
     assert spider.hosts_down == {"ts.hust.edu.vn": 3}
+
+
+def test_redirect_to_excluded_host_is_dropped():
+    """2026-12-20: a hust.edu.vn link redirected to ts.hust.edu.vn, which the server crawl excludes."""
+    skipped = []
+    spider = type("Sp", (), {"excluded_hosts": {"ts.hust.edu.vn"},
+                             "_skip": lambda self, reason, url: skipped.append((reason, url))})()
+    mw = ExcludedHostsMiddleware(type("C", (), {"stats": _Stats(), "spider": spider})())
+    redirected = _req("https://ts.hust.edu.vn/tin-tuc/x?fbclid=1")
+    with pytest.raises(IgnoreRequest):
+        mw.process_request(redirected, spider)
+    assert skipped == [("excluded_host", "https://ts.hust.edu.vn/tin-tuc/x?fbclid=1")]
+    assert mw.process_request(_req("https://hust.edu.vn/a"), spider) is None
+    assert mw.process_request(Request("https://ts.hust.edu.vn/robots.txt"), spider) is None   # internal: untouched
