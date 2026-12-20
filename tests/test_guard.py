@@ -95,3 +95,14 @@ def test_queued_requests_of_stopped_pattern_are_dropped():
     with pytest.raises(IgnoreRequest):
         mw.process_request(_req("https://dtlt.hust.edu.vn/notification?skip=3"))
     assert mw.process_request(_req("https://dtlt.hust.edu.vn/notification?skip=3", depth=0)) is None   # seeds always go
+
+
+def test_cached_responses_do_not_reset_host_failures():
+    """2026-12-15: ts.hust.edu.vn blocks the server, but pages from the HTTP cache kept resetting
+    the count, so the crawl spent 40 minutes on it."""
+    mw, spider = _mw(max_failures=3)
+    for i in range(3):
+        mw.process_exception(_req(f"https://ts.hust.edu.vn/{i}"), ConnectionError())
+        mw.process_response(_req("https://ts.hust.edu.vn/c"), Response("https://ts.hust.edu.vn/c", status=200,
+                                                                       flags=["cached"]))
+    assert spider.hosts_down == {"ts.hust.edu.vn": 3}

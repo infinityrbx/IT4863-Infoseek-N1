@@ -143,7 +143,9 @@ class CrawlGuardMiddleware:
                 spider.hosts_down[host] = n
 
     def process_response(self, request, response, spider=None):
-        if not request.url.endswith("/robots.txt"):
+        # a response from the HTTP cache says nothing about the host now: counting it as a success
+        # reset the failure count, so a host that blocks us (ts.hust.edu.vn) took 40 minutes to give up
+        if not request.url.endswith("/robots.txt") and "cached" not in response.flags:
             self._outcome(request.url, _is_failure_status(response.status))
         return response
 
