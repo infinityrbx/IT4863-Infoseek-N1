@@ -39,6 +39,9 @@ SPIDERS = {
                    "max_pages_per_host": "int"},
     "sitemap_urls": {"site": "urls"},
 }
+# Hosts that block this server's IP: crawls started here never request them (they are crawled from a
+# laptop and uploaded instead). Comma-separated; INFOSEEK_SERVER_BLOCKED_HOSTS="" turns it off.
+SERVER_BLOCKED_HOSTS = os.environ.get("INFOSEEK_SERVER_BLOCKED_HOSTS", "ts.hust.edu.vn")
 LIMITS = {"pages": "CLOSESPIDER_PAGECOUNT", "minutes": "CLOSESPIDER_TIMEOUT"}
 STATE_FILE = "crawl_state.txt.gz"   # limits.skip_known: the run's own snapshot of what is already crawled
 
@@ -87,6 +90,8 @@ def build_command(spider: str, args: dict, limits: dict, run_dir: Path, resume=F
         cmd += ["-a", f"{k}={_check(SPIDERS[spider][k], v)}"]
     if spider != "sitemap_urls":
         cmd += ["-a", f"summary={rel}/{spider}_summary.json"]
+        if SERVER_BLOCKED_HOSTS.strip():
+            cmd += ["-a", f"exclude_hosts={_check('domains', SERVER_BLOCKED_HOSTS)}"]
     for k, v in (limits or {}).items():
         if k not in LIMITS and k not in ("cache", "skip_known"):
             raise ValueError(f"unknown limit: {k}")

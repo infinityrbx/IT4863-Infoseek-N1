@@ -156,7 +156,7 @@ class SiteCountSpider(scrapy.Spider):
             self.frontier = list(dict.fromkeys(listed + self.frontier))
             self.logger.info("Sitemap %s: %d URLs added to the frontier", self.sitemap_path, len(listed))
         # Seeds are fetched even when known (their links lead to new pages); they are just not saved again.
-        seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard)]
+        seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard) and host_of(u) not in self.excluded_hosts]
         frontier = [u for u in self.frontier if self._follow_ok(u)]
         if self.shard:
             self.logger.info("Shard %d/%d: %d of %d seeds, %d frontier links", self.shard[0] + 1, self.shard[1],
@@ -243,8 +243,10 @@ class SiteCountSpider(scrapy.Spider):
             if isinstance(out, dict) or (isinstance(out, scrapy.Request) and out.meta.get("ir_new_link")):
                 useful = True
             yield out
-        if response.meta.get("depth", 0) > 0:
-            first_url = (response.meta.get("redirect_urls") or [response.request.url])[0]
+        first_url = (response.meta.get("redirect_urls") or [response.request.url])[0]
+        # A known page (crawl state) refetched near a seed is fetched on purpose, for its links; it is
+        # never saved, so counting it would stop the pattern of the very articles we are looking for.
+        if response.meta.get("depth", 0) > 0 and page_key(first_url) not in self.known:
             self.pattern_yield.record(first_url, useful)
 
     def _parse(self, response):
