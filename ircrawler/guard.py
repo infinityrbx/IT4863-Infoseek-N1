@@ -153,3 +153,32 @@ class CrawlGuardMiddleware:
         if not isinstance(exception, IgnoreRequest) and not request.url.endswith("/robots.txt"):
             self._outcome(request.url, True)
         return None
+
+
+class ExcludedHostsMiddleware:
+    """Drop every request to an excluded host (login portals, -a exclude_hosts=...), including the
+    ones a redirect makes. The spider never schedules those hosts itself, but RedirectMiddleware
+    follows a Location header anywhere: in the 2026-12-20 server crawl a hust.edu.vn link redirected
+    to ts.hust.edu.vn (which blocks the server), and its robots.txt and pages timed out for 6 minutes.
+    Runs before RobotsTxtMiddleware (100), so the excluded host's robots.txt is not fetched either."""
+
+    def __init__(self, crawler):
+        self.crawler = crawler
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls(crawler)
+
+    def process_request(self, request, spider=None):
+        spider = spider or self.crawler.spider
+        excluded = getattr(spider, "excluded_hosts", None)
+        if not excluded or request.callback is None:   # callback None: robots.txt and other internal requests
+            return None
+        host = host_of(request.url)
+        if host in excluded:
+            if hasattr(spider, "_skip"):
+                spider._skip("excluded_host", request.url)
+            else:
+                self.crawler.stats.inc_value("ir/skipped/excluded_host")
+            raise IgnoreRequest("excluded_host")
+        return None

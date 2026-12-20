@@ -34,6 +34,7 @@ RETRY_TIMES = 2
 # 429 is handled by our own middleware (slows down, then retries), not by RetryMiddleware.
 RETRY_HTTP_CODES = [408, 500, 502, 503, 504, 522, 524]
 DOWNLOADER_MIDDLEWARES = {
+    "ircrawler.guard.ExcludedHostsMiddleware": 50,  # before robots.txt: also catches redirects to excluded hosts
     "ircrawler.middlewares.TooManyRequestsMiddleware": 560,
     "ircrawler.guard.CrawlGuardMiddleware": 540,   # below the retries: sees final outcomes only
 }
