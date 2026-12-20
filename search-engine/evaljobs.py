@@ -77,9 +77,9 @@ def _run(job, cmds, st):
             rc = p.wait()
             if rc != 0:
                 break
-    with _lock:
-        _busy = False
+    with _lock:   # state first: status() treats running-but-not-busy as a job cut off by a restart
         _write_state(dict(st, running=False, finished=_now(), rc=rc))
+        _busy = False
 
 
 def start(job: str, split: str = "test") -> dict:
@@ -102,8 +102,10 @@ def results_file(split):
 
 
 def status(split: str = "test", tail: int = 60) -> dict:
-    st = _read_state()
-    if st.get("running") and not _busy:
+    with _lock:
+        st = _read_state()
+        busy = _busy
+    if st.get("running") and not busy:
         st["running"] = False          # the server restarted while a job ran: it was cut off
         st["rc"] = st.get("rc") or "interrupted"
     log = ""
