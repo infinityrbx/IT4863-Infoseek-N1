@@ -277,7 +277,7 @@
           <label for="cNote">Note</label>
           <input type="text" id="cNote" placeholder="optional, e.g. 'sample for report'">
         </div>
-        <p class="faint" style="font-size:12.5px">Politeness from <span class="mono">ircrawler/settings.py</span> always applies: robots.txt, 2 s delay per site, one request at a time per site, AutoThrottle and 429 back-off. One job runs at a time.</p>
+        <p class="faint" style="font-size:12.5px">Politeness from <span class="mono">ircrawler/settings.py</span> always applies: robots.txt, 2 s delay per site, one request at a time per site, AutoThrottle and 429 back-off. One job runs at a time. Hosts that block the server (<span class="mono">ts.hust.edu.vn</span>) are never requested from here: crawl them from a laptop and upload the pages.</p>
         <div class="row"><button class="btn primary" id="cStart">Start crawl</button></div>
         <div class="msg" id="cMsg"></div>
       </div>

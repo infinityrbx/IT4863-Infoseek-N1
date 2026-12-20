@@ -142,6 +142,10 @@ scp output/mac_pages.jsonl infinity-server:infoseek/crawler/output/imports/
 
 Then in the dashboard's Overview, press **Add to index** on `imports/mac_pages.jsonl`.
 
+Crawls started from the dashboard never request hosts that block the server: `ts.hust.edu.vn`
+by default, set with `INFOSEEK_SERVER_BLOCKED_HOSTS` (comma-separated, empty to turn off) in the
+dashboard's environment. Crawl those from a laptop as above.
+
 ### Main index
 
 `output/hust_pages.jsonl` is the main index: the one file `search-engine/build_index.py` reads.
