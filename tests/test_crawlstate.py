@@ -177,3 +177,24 @@ def test_refetched_known_pages_do_not_stop_their_pattern(tmp_path, monkeypatch):
                         request=Request("https://hust.edu.vn/known", meta={"depth": 1}))
     list(sp.parse(resp))
     assert sp.pattern_yield.data == {}
+
+
+def test_start_and_category_pages_bypass_the_http_cache(tmp_path, monkeypatch):
+    """2026-12-20: home and category pages came from the HTTP cache (the first crawl's copy), so the
+    crawl never saw articles published since. They are marked ir_refresh; articles are not."""
+    from ircrawler.cachepolicy import RefreshListingsPolicy
+    monkeypatch.setattr("ircrawler.spiders.site_count.configure_urlnorm", lambda settings: None)
+    sp = _spider(tmp_path)
+    reqs = list(sp.start_requests())
+    assert [r.meta["ir_refresh"] for r in reqs] == [True, True, False]    # 2 seeds, 1 frontier link
+    body = ('<html><head><title>T</title></head><body><a href="/cat">c</a></body></html>').encode()
+    home = HtmlResponse("https://hust.edu.vn/", body=body, encoding="utf-8",
+                        request=Request("https://hust.edu.vn/", meta={"depth": 0}))
+    cat = next(o for o in sp.parse(home) if isinstance(o, Request))
+    assert cat.meta["ir_refresh"] is True
+    deep = HtmlResponse("https://hust.edu.vn/cat", body=body.replace(b"/cat", b"/article"), encoding="utf-8",
+                        request=Request("https://hust.edu.vn/cat", meta={"depth": 1}))
+    art = next(o for o in sp.parse(deep) if isinstance(o, Request))
+    assert art.meta["ir_refresh"] is False
+    policy = RefreshListingsPolicy.__new__(RefreshListingsPolicy)
+    assert not policy.is_cached_response_fresh(None, cat) and policy.is_cached_response_fresh(None, art)

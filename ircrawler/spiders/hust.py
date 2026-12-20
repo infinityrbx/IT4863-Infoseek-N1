@@ -46,6 +46,9 @@ class HustSpider(SiteCountSpider):
         "HTTPCACHE_GZIP": True,
         "HTTPCACHE_DIR": "httpcache-hust",
         "HTTPCACHE_IGNORE_HTTP_CODES": [429, 500, 502, 503, 504],
+        # start pages and pages one link from them are downloaded again, everything else may come
+        # from the cache (they were read from the cache, so crawls found no new articles)
+        "HTTPCACHE_POLICY": "ircrawler.cachepolicy.RefreshListingsPolicy",
     }
 
     def __init__(self, start=None, domains="hust.edu.vn", include_subdomains="1", save_content="1",

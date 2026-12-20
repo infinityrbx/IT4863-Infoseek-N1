@@ -167,7 +167,8 @@ class SiteCountSpider(scrapy.Spider):
         for depth, urls in ((0, seeds), (1, frontier)):
             for url in urls:
                 try:
-                    req = scrapy.Request(url, callback=self.parse, meta={"depth": depth})
+                    # start pages change (new articles): never answer them from the HTTP cache
+                    req = scrapy.Request(url, callback=self.parse, meta={"depth": depth, "ir_refresh": depth == 0})
                 except ValueError:
                     self._skip("bad_url", url)
                     continue
@@ -355,7 +356,11 @@ class SiteCountSpider(scrapy.Spider):
                 # ir_new_link marks the fetch useful for guard.PatternYield. The next page of a listing
                 # doesn't count: otherwise a listing whose articles are all known (crawl state) is walked
                 # to its last page, thousands of fetches for nothing.
-                req = response.follow(target, callback=self.parse, meta={"depth": depth + 1, "ir_new_link": not r})
+                # pages one link from a start page (category pages) are downloaded again, not read from
+                # the HTTP cache, so new articles linked from them are found (ircrawler/cachepolicy.py)
+                req = response.follow(target, callback=self.parse, meta={
+                    "depth": depth + 1, "ir_new_link": not r,
+                    "ir_refresh": depth + 1 <= self.known_refetch_depth})
             except ValueError:
                 self._skip("bad_url", target)
                 continue
