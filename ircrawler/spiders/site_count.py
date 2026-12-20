@@ -149,7 +149,7 @@ class SiteCountSpider(scrapy.Spider):
                 self.seed_urls = list(dict.fromkeys(self.seed_urls + [normalize_url(f"https://{h}/") for h in state_seeds
                                                                       if in_domain(f"https://{h}/", self.domains, include_subdomains=True)]))
         # Seeds are fetched even when known (their links lead to new pages); they are just not saved again.
-        seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard)]
+        seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard) and host_of(u) not in self.excluded_hosts]
         frontier = [u for u in self.frontier if self._follow_ok(u)]
         if self.shard:
             self.logger.info("Shard %d/%d: %d of %d seeds, %d frontier links", self.shard[0] + 1, self.shard[1],

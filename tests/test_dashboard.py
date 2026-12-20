@@ -299,3 +299,12 @@ def test_fresh_crawl_can_skip_known_pages(crawler, monkeypatch):
     sh = launched["cmd"]
     assert sh[:2] == ["/bin/sh", "-c"] and sh[2].startswith(sys.executable + " scripts/export_crawl_state.py --out output/runs/")
     assert " && exec " in sh[2] and "crawl_state.txt.gz" in sh[2].split(" && exec ")[1]
+
+
+def test_server_crawls_skip_hosts_that_block_the_server(crawler, monkeypatch):
+    d = crawler / "output" / "runs" / "20260101-000000-hust"
+    cmd = runs.build_command("hust", {}, {}, d)
+    assert "exclude_hosts=ts.hust.edu.vn" in cmd
+    assert not any(c.startswith("exclude_hosts=") for c in runs.build_command("sitemap_urls", {}, {}, d))
+    monkeypatch.setattr(runs, "SERVER_BLOCKED_HOSTS", "")
+    assert not any(c.startswith("exclude_hosts=") for c in runs.build_command("hust", {}, {}, d))
