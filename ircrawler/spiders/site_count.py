@@ -24,7 +24,7 @@ import scrapy
 from scrapy import signals
 from scrapy.exceptions import StopDownload
 
-from ..crawlstate import in_shard, load_state, parse_shard
+from ..crawlstate import in_shard, load_state, parse_shard, read_url_list
 from ..extract import (extract_headings, extract_links, extract_main_text, extract_meta,
                        extract_publish_time, fallback_text, now_iso)
 from ..filters import EXCLUDED_HOSTS, skip_reason_for_response, skip_reason_for_url
@@ -60,8 +60,11 @@ class SiteCountSpider(scrapy.Spider):
                  max_depth="0", follow_listing="1", count_tag_archives="0", dedup_content="1",
                  save_content="0", exclude_hosts="", max_pages_per_host="0",
                  summary="output/site_count_summary.json", state="", shard="", known_refetch_depth="1",
-                 *args, **kwargs):
+                 sitemap="", *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # URLs from the site's sitemap (output/sitemap_urls.jsonl or a .txt list): requested first,
+        # next to the start pages, so pages no link reaches are crawled too. Known ones are skipped.
+        self.sitemap_path = sitemap
         # Shared crawl state (ircrawler/crawlstate.py): pages others already crawled are never
         # requested, and their unvisited links are extra start URLs. shard=i/n splits hosts.
         self.state_path = state
@@ -148,6 +151,10 @@ class SiteCountSpider(scrapy.Spider):
             if self.include_subdomains:   # the server's discovered hosts, so a laptop needs no discovery run
                 self.seed_urls = list(dict.fromkeys(self.seed_urls + [normalize_url(f"https://{h}/") for h in state_seeds
                                                                       if in_domain(f"https://{h}/", self.domains, include_subdomains=True)]))
+        if self.sitemap_path:
+            listed = read_url_list(self.sitemap_path)
+            self.frontier = list(dict.fromkeys(listed + self.frontier))
+            self.logger.info("Sitemap %s: %d URLs added to the frontier", self.sitemap_path, len(listed))
         # Seeds are fetched even when known (their links lead to new pages); they are just not saved again.
         seeds = [u for u in self.seed_urls if in_shard(host_of(u), self.shard) and host_of(u) not in self.excluded_hosts]
         frontier = [u for u in self.frontier if self._follow_ok(u)]
