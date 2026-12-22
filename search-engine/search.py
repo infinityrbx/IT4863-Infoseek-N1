@@ -1,6 +1,6 @@
 """Search the "hust" index from the terminal, or serve the web UI.
 
-    python3 search.py "điểm chuẩn 2025"              # run V4 (default), top 10
+    python3 search.py "điểm chuẩn 2025"              # run V1 (first in the list), top 10
     python3 search.py "hoc phi" --run V1 -k 5         # any run V1-V4 (chapter 4 vector space model)
     python3 search.py "hoc phi" --run R2   # the earlier BM25 runs R1-R5 (INFOSEEK_ALL_RUNS=0 hides them)
     python3 search.py "hoc phi" --compare             # top 5 of every run side by side
@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 import common
 import evaljobs
-from common import DEFAULT_RUN, HERE, INDEX, es, runs, search, suggest
+from common import FIRST_RUN, HERE, INDEX, es, runs, search, suggest
 
 EVAL = os.path.join(HERE, "eval")
 ANSI = ("\033[1;33m", "\033[0m", "default")
@@ -102,7 +102,7 @@ def serve(port=8000, bind=None):
                 if not q:
                     return self.send(None)
                 # encoder=html escapes page text, so only our <mark> tags are HTML
-                run = p.get("run", DEFAULT_RUN)
+                run = p.get("run", FIRST_RUN)
                 if run not in runs():
                     return self.send_error(400, f"unknown run {run}")
                 return self.send(search(q, run, int(p.get("k", 10)), p.get("host") or None,
@@ -171,7 +171,7 @@ if __name__ == "__main__":
         sys.exit()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("query", nargs="+")
-    ap.add_argument("--run", default=DEFAULT_RUN, choices=list(runs()))
+    ap.add_argument("--run", default=FIRST_RUN, choices=list(runs()))
     ap.add_argument("-k", type=int, default=10)
     ap.add_argument("--host", help="only pages from this host, e.g. ts.hust.edu.vn")
     ap.add_argument("--compare", action="store_true", help="top 5 of every run side by side")

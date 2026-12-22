@@ -172,7 +172,7 @@ const EXAMPLES = ['điểm chuẩn 2025', 'học phí đại học chính quy', 
                   'ký túc xá', 'học bổng tân sinh viên', 'tuyen sinh thac si', 'international admissions'];
 let RUNS = {};
 let FEATURES = {suggest: false};   // title suggestions are off unless the server says otherwise
-let state = {q: '', run: 'V4', run2: 'V1', cmp: false, host: '', page: 1};
+let state = {q: '', run: 'V1', run2: 'V2', cmp: false, host: '', page: 1};
 
 /* ---------- rendering ---------- */
 function siteLine(url, host) {
@@ -327,11 +327,11 @@ function wireBox(form, input) {
 function load() {
   const p = new URLSearchParams(location.search);
   if (!p.get('q')) { showHome(); return; }
-  state = {q: p.get('q'), run: p.get('run') || 'V4', run2: p.get('cmp') || 'V1', cmp: !!p.get('cmp'),
+  state = {q: p.get('q'), run: p.get('run') || 'V1', run2: p.get('cmp') || 'V2', cmp: !!p.get('cmp'),
            host: p.get('host') || '', page: +(p.get('page') || 1)};
-  // links to runs the server does not list (R1-R5 with INFOSEEK_ALL_RUNS=0) fall back to the default runs
-  if (RUNS && !RUNS[state.run]) state.run = 'V4';
-  if (RUNS && !RUNS[state.run2]) state.run2 = 'V1';
+  // links to runs the server does not list (R1-R5 with INFOSEEK_ALL_RUNS=0) fall back to the first runs in the list
+  if (RUNS && !RUNS[state.run]) state.run = 'V1';
+  if (RUNS && !RUNS[state.run2]) state.run2 = 'V2';
   showResults(false);
 }
 
