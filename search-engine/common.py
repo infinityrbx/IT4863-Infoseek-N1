@@ -91,7 +91,9 @@ DEFAULT_PAGERANK_WEIGHT = 1.0
 # Ch04 weighted zone scoring: RSV(d, q) = sum_i g_i * s_i(d, q) with g_1 + ... + g_Z = 1
 DEFAULT_ZONE_G = {"title": 0.3, "h1": 0.15, "description": 0.1, "anchor": 0.15, "content": 0.3}
 DEFAULT_VSM = {"zones": DEFAULT_ZONE_G, "slope": 0.75, "phrase": 0.1, "g": 0.2}
-DEFAULT_RUN = "V4"
+# All runs are equal options for comparison. FIRST_RUN is only what a search uses when no run is
+# named (the first in the list), not a recommended one.
+FIRST_RUN = "V1"
 BASELINE_RUN = "V1"
 
 
@@ -292,7 +294,7 @@ def build_query(q: str, run: dict, host: str | None = None) -> dict:
     return query
 
 
-def search(q: str, run_name: str = DEFAULT_RUN, k: int = 10, host: str | None = None, highlight=None,
+def search(q: str, run_name: str = FIRST_RUN, k: int = 10, host: str | None = None, highlight=None,
            source=("title", "url", "host", "published", "content"), run: dict | None = None, offset: int = 0):
     """Run one query. Returns the ES hits object. `run` overrides RUNS[run_name] (used for fitting)."""
     run = run or all_runs()[run_name]

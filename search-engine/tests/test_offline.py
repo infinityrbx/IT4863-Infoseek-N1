@@ -21,7 +21,7 @@ def test_all_runs_are_listed_unless_turned_off(monkeypatch):
     monkeypatch.setenv("INFOSEEK_ALL_RUNS", "0")
     assert list(common.runs()) == ["V1", "V2", "V3", "V4"]
     assert all(r["sim"] == "lnc" for r in common.runs().values())
-    assert common.DEFAULT_RUN == "V4" and common.BASELINE_RUN == "V1"
+    assert common.FIRST_RUN == "V1" and common.BASELINE_RUN == "V1"
     assert list(common.runs(include_hidden=True))[4:] == ["R1", "R2", "R3", "R4", "R5"]
     monkeypatch.setenv("INFOSEEK_ALL_RUNS", "1")
     assert "R2" in common.runs()

@@ -42,7 +42,7 @@ Measured on the 23,020-page crawl: 1,724 exact and 711 near duplicates dropped, 
 ## Search
 
 ```bash
-python3 search.py "điểm chuẩn 2025"            # run V4, top 10
+python3 search.py "điểm chuẩn 2025"            # run V1 (first in the list), top 10
 python3 search.py "hoc phi" --run V1 -k 5       # any run, accents optional
 python3 search.py "hoc phi" --host ts.hust.edu.vn
 python3 search.py "xét tuyển tài năng" --compare   # top 5 of every run side by side
@@ -66,7 +66,7 @@ Words are folded to their unaccented form for this ("học" and "hoc" are one di
 | V1 | lnc.ltc cosine on title (g = 0.3) and body (0.7) | Ch04 s.3 |
 | V2 | V1 with pivoted length normalization: ||d|| is replaced by slope · ||d|| + (1 − slope) · pivot, pivot = average ||d|| of the zone, slope 0.75 | Ch04 s.3 |
 | V3 | Weighted zone scoring RSV = Σ g_i · cos_i over five zones (g_i sum to 1), pivoted, plus the query parser's phrase-first step: pages containing the whole query as a phrase get a fixed bonus | Ch04 s.6–7 |
-| V4 (default) | V3 + static quality: net-score(d, q) = sim(q, d) + w · g(d), with g(d) = log(1 + in-links) / log(1 + max in-links) in [0, 1], in-links = number of distinct indexed pages linking to d | Ch04 s.5 |
+| V4 | V3 + static quality: net-score(d, q) = sim(q, d) + w · g(d), with g(d) = log(1 + in-links) / log(1 + max in-links) in [0, 1], in-links = number of distinct indexed pages linking to d | Ch04 s.5 |
 
 V3/V4's zone weights, slope, phrase bonus and w come from `weights.json` once you run
 `evaluate.py fit`; before that they are title 0.3, h1 0.15, description 0.1, anchor 0.15,
