@@ -125,13 +125,13 @@ def runs(include_hidden: bool | None = None):
         include_hidden = os.environ.get("INFOSEEK_ALL_RUNS", "1") != "0"
     v = load_vsm_weights()
     visible = {
-        "V1": {"desc": "Độ tương tự cosine SMART lnc.ltc, tiêu đề + nội dung (Chương 4, mục 3)", "sim": "lnc",
+        "V1": {"desc": "Độ tương tự cosine SMART lnc.ltc, tiêu đề + nội dung", "sim": "lnc",
                "zones": {"title": 0.3, "content": 0.7}, "slope": 1.0},
-        "V2": {"desc": "V1 + chuẩn hóa độ dài có điểm xoay (pivoted) (Chương 4, mục 3)", "sim": "lnc",
+        "V2": {"desc": "V1 + chuẩn hóa độ dài có điểm xoay (pivoted)", "sim": "lnc",
                "zones": {"title": 0.3, "content": 0.7}, "slope": 0.75},
-        "V3": {"desc": "Tính điểm theo miền có trọng số lnc.ltc, 5 miền + bộ phân tích truy vấn ưu tiên cụm từ (Chương 4, mục 6-7)",
+        "V3": {"desc": "Tính điểm theo miền có trọng số lnc.ltc, 5 miền + bộ phân tích truy vấn ưu tiên cụm từ",
                "sim": "lnc", "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"]},
-        "V4": {"desc": "V3 + điểm chất lượng tĩnh theo số liên kết đến: net-score = sim(q, d) + w·g(d) (Chương 4, mục 5)", "sim": "lnc",
+        "V4": {"desc": "V3 + điểm chất lượng tĩnh theo số liên kết đến: net-score = sim(q, d) + w·g(d)", "sim": "lnc",
                "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"], "g": v["g"]},
     }
     if not include_hidden:
@@ -147,15 +147,15 @@ def hidden_runs():
     """Earlier runs outside chapters 4-5 (BM25, PageRank, feedback). Listed unless INFOSEEK_ALL_RUNS=0."""
     zones, pr = load_weights()
     return {
-        "R1": {"desc": "VSM TF-IDF, title x2 (Ch04)", "sim": "vsm", "zones": {"title": 2, "content": 1},
+        "R1": {"desc": "VSM TF-IDF, title x2", "sim": "vsm", "zones": {"title": 2, "content": 1},
                "combine": "best_fields"},
-        "R2": {"desc": "BM25, title x2 (Ch07)", "sim": "bm25", "zones": {"title": 2, "content": 1},
+        "R2": {"desc": "BM25, title x2", "sim": "bm25", "zones": {"title": 2, "content": 1},
                "combine": "best_fields"},
-        "R3": {"desc": "BM25, weighted zones + anchors + word segmentation (Ch04 s.7)", "sim": "bm25",
+        "R3": {"desc": "BM25, weighted zones + anchors + word segmentation", "sim": "bm25",
                "zones": zones, "combine": "most_fields", "seg": True},
-        "R4": {"desc": "R3 + PageRank quality g(d) (Ch04 s.5, Ch11)", "sim": "bm25", "zones": zones,
+        "R4": {"desc": "R3 + PageRank quality g(d)", "sim": "bm25", "zones": zones,
                "combine": "most_fields", "seg": True, "pagerank": pr},
-        "R5": {"desc": "R4 + pseudo-relevance feedback (Ch06)", "sim": "bm25", "zones": zones,
+        "R5": {"desc": "R4 + pseudo-relevance feedback", "sim": "bm25", "zones": zones,
                "combine": "most_fields", "seg": True, "pagerank": pr, "prf": 5},
     }
 
