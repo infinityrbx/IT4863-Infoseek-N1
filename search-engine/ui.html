@@ -66,6 +66,10 @@
   .tools label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .wrap { flex: 1; padding: 8px 24px 40px 176px; }
   .meta { color: var(--faint); font-size: 13px; margin: 6px 0 18px; }
+  .dym { font-size: 16px; color: var(--muted); margin: -8px 0 18px; }
+  .dym:empty { display: none; }
+  .dym a { font-weight: 500; }
+  .dym a b { font-style: italic; }
   .cols { display: grid; gap: 40px; grid-template-columns: minmax(0, 680px); }
   .cols.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1300px; }
   .colhead { font-size: 13px; font-weight: 600; color: var(--brand); background: var(--brand-soft); border-radius: 8px; padding: 6px 10px; margin-bottom: 16px; }
@@ -150,6 +154,7 @@
   </header>
   <div class="wrap">
     <div class="meta" id="meta"></div>
+    <div class="dym" id="dym"></div>
     <div class="cols" id="cols"></div>
     <div class="pager" id="pager"></div>
   </div>
@@ -165,7 +170,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&
 const fmt = n => n.toLocaleString('vi-VN');
 const PER_PAGE = 10, MAX_PAGES = 10;
 let RUNS = {};
-let FEATURES = {suggest: false};   // title suggestions are off unless the server says otherwise
+let FEATURES = {suggest: false, spell: false};   // title suggestions and "Ý bạn là" are off unless the server says otherwise
 let state = {q: '', run: 'V1', run2: 'V2', cmp: false, host: '', page: 1};
 
 /* ---------- rendering ---------- */
@@ -224,6 +229,30 @@ async function api(path, params) {
 }
 const searchRun = run => api('/api/search', {q: state.q, run, host: state.host, k: PER_PAGE, from: (state.page - 1) * PER_PAGE});
 
+/* ---------- "Ý bạn là" (did you mean) ---------- */
+// The server's correction is only shown as a link; the query that was typed is the one searched.
+// It is fetched next to the search, so a slow or failed correction never holds up the results.
+function urlFor(q) {
+  const p = {q, run: state.run};
+  if (state.host) p.host = state.host;
+  if (state.cmp) p.cmp = state.run2;
+  return '?' + new URLSearchParams(p);
+}
+
+function showSpell(q) {
+  $('dym').innerHTML = '';
+  if (!FEATURES.spell) return;
+  api('/api/spell', {q}).then(r => {
+    if (q !== state.q || !r || !r.q || r.q.toLowerCase() === q.toLowerCase()) return;
+    const shown = r.parts.map(([t, fixed]) => fixed ? `<b>${esc(t)}</b>` : esc(t)).join('');
+    $('dym').innerHTML = `Ý bạn là: <a href="${esc(urlFor(r.q))}">${shown}</a>`;
+    $('dym').querySelector('a').addEventListener('click', e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;   // new tab: let the link work
+      e.preventDefault(); state.q = r.q; state.page = 1; showResults();
+    });
+  }).catch(() => {});
+}
+
 /* ---------- views ---------- */
 function showHome() {
   $('home').style.display = ''; $('results').style.display = 'none';
@@ -237,14 +266,9 @@ async function showResults(push = true) {
   $('host').value = state.host; $('run').value = state.run; $('run2').value = state.run2;
   $('cmp').checked = state.cmp; $('run2').disabled = !state.cmp;
   document.title = `${state.q} · Infoseek`;
-  if (push) {
-    const p = {q: state.q, run: state.run};
-    if (state.host) p.host = state.host;
-    if (state.cmp) p.cmp = state.run2;
-    if (state.page > 1) p.page = state.page;
-    history.pushState(null, '', '?' + new URLSearchParams(p));
-  }
+  if (push) history.pushState(null, '', urlFor(state.q) + (state.page > 1 ? `&page=${state.page}` : ''));
   $('cols').classList.add('loading');
+  showSpell(state.q);
   const runs = [state.run].concat(state.cmp ? [state.run2] : []);
   const t0 = performance.now();
   let res;

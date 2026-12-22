@@ -4,6 +4,7 @@
     python3 search.py "hoc phi" --run V1 -k 5         # any run V1-V4 (chapter 4 vector space model)
     python3 search.py "hoc phi" --run R2   # the earlier BM25 runs R1-R5 (INFOSEEK_ALL_RUNS=0 hides them)
     python3 search.py "hoc phi" --compare             # top 5 of every run side by side
+    python3 search.py "tuyenr sinh"                   # prints "Ý bạn là: tuyển sinh" above the results
     python3 search.py serve [PORT]                    # http://localhost:8000 (search) and /judge (relevance judging)
     INFOSEEK_BIND=0.0.0.0 python3 search.py serve     # listen on every network interface (server deploy)
 """
@@ -27,6 +28,9 @@ ANSI = ("\033[1;33m", "\033[0m", "default")
 
 def show(q, run, k, host=None):
     hits = search(q, run, k, host, highlight=ANSI)
+    fix = common.did_you_mean(q)
+    if fix:
+        print("\nÝ bạn là: " + "".join(f"{ANSI[0]}{t}{ANSI[1]}" if f else t for t, f in fix["parts"]))
     print(f"\n=== {run} ({runs()[run]['desc']})  '{q}'  {hits['total']['value']} hits")
     for h in hits["hits"]:
         s, hl = h["_source"], h.get("highlight", {})
@@ -108,7 +112,10 @@ def serve(port=8000, bind=None):
                 return self.send(search(q, run, int(p.get("k", 10)), p.get("host") or None,
                                         highlight=("<mark>", "</mark>", "html"), offset=int(p.get("from", 0))))
             if u.path == "/api/features":   # what the UI should show
-                return self.send({"suggest": common.SUGGEST_ENABLED})
+                return self.send({"suggest": common.SUGGEST_ENABLED, "spell": common.SPELL_ENABLED})
+            if u.path == "/api/spell":   # "Ý bạn là": a corrected query or null; never fails the search
+                q = p.get("q", "").strip()
+                return self.send(common.did_you_mean(q[:200]) if q else None)
             if u.path == "/api/suggest":   # on unless INFOSEEK_SUGGEST=0 (see common.SUGGEST_ENABLED)
                 if not common.SUGGEST_ENABLED:
                     return self.send_error(404, "title suggestions are off")
