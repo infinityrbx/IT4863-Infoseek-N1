@@ -47,9 +47,6 @@
   .wordmark h1 span, .brand .wm span { color: var(--brand); }
   .tagline { color: var(--muted); margin: 0 0 28px; text-align: center; }
   #home .box { width: min(640px, 100%); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 20px; max-width: 640px; }
-  .chip { border: 1px solid var(--line); background: var(--bg2); border-radius: 18px; padding: 6px 14px; font-size: 14px; cursor: pointer; }
-  .chip:hover { border-color: var(--brand); color: var(--brand); }
   .stats-home { margin-top: 28px; color: var(--faint); font-size: 13px; }
   footer { color: var(--faint); font-size: 13px; padding: 14px 24px; border-top: 1px solid var(--line); background: var(--bg2);
            display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -122,7 +119,6 @@
       <button class="go">Tìm kiếm</button>
       <div class="sugg"></div>
     </form>
-    <div class="chips" id="chips"></div>
     <div class="stats-home" id="statsHome"></div>
   </main>
   <footer>
@@ -168,8 +164,6 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const fmt = n => n.toLocaleString('vi-VN');
 const PER_PAGE = 10, MAX_PAGES = 10;
-const EXAMPLES = ['điểm chuẩn 2025', 'học phí đại học chính quy', 'xét tuyển tài năng', 'kỳ thi đánh giá tư duy',
-                  'ký túc xá', 'học bổng tân sinh viên', 'tuyen sinh thac si', 'international admissions'];
 let RUNS = {};
 let FEATURES = {suggest: false};   // title suggestions are off unless the server says otherwise
 let state = {q: '', run: 'V1', run2: 'V2', cmp: false, host: '', page: 1};
@@ -339,8 +333,6 @@ function load() {
 (async () => {
   wireBox($('f1'), $('q1'));
   wireBox($('f2'), $('q2'));
-  $('chips').innerHTML = EXAMPLES.map(q => `<button type="button" class="chip">${esc(q)}</button>`).join('');
-  $('chips').onclick = e => { const c = e.target.closest('.chip'); if (c) { state.q = c.textContent; state.page = 1; showResults(); } };
   $('pager').onclick = e => { const b = e.target.closest('button[data-p]'); if (b && !b.disabled) { state.page = +b.dataset.p; showResults(); } };
   $('homeLink').onclick = e => { e.preventDefault(); history.pushState(null, '', '/'); $('q1').value = ''; $('f1').classList.remove('has-text'); showHome(); };
   for (const id of ['host', 'run', 'run2', 'cmp']) {
