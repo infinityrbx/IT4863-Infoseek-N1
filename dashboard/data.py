@@ -258,7 +258,8 @@ def analysis(ds: str) -> dict:
 
 
 def coverage(ds: str, sitemap: str = "output/sitemap_urls.jsonl") -> dict:
-    """Crawl vs sitemap overlap and the Lincoln–Petersen estimate (as scripts/compare_sitemap.py)."""
+    """Crawl vs sitemap overlap and the Lincoln–Petersen estimate (as scripts/compare_sitemap.py),
+    counting only crawl pages on the hosts that the sitemap lists."""
     from ircrawler.urlnorm import page_key
 
     crawl = set()
@@ -272,13 +273,21 @@ def coverage(ds: str, sitemap: str = "output/sitemap_urls.jsonl") -> dict:
             if rec.get("canonical"):
                 crawl.add(page_key(rec["url"]))
     smap = {page_key(r["url"]) for r in load(sitemap)["rows"] if not r["skip_reason"]}
+    # A sitemap only speaks for the hosts it lists (the CMS sitemap covers hust.edu.vn alone), so crawl
+    # pages on other hosts are left out of the comparison instead of being counted as "only in crawl".
+    hosts = {host_of(u) for u in smap}
+    other = Counter(host_of(u) for u in crawl if host_of(u) not in hosts)
+    crawl = {u for u in crawl if host_of(u) in hosts}
     both = crawl & smap
     only_c, only_s = crawl - smap, smap - crawl
     def by_host(urls):
         return Counter(host_of(u) for u in urls).most_common(10)
     return {"crawl": len(crawl), "sitemap": len(smap), "both": len(both), "only_crawl": len(only_c),
             "only_sitemap": len(only_s), "union": len(crawl | smap),
+            "coverage": round(len(both) / len(smap), 4) if smap else None,
             "estimate": round(len(crawl) * len(smap) / len(both)) if both else None,
+            "sitemap_hosts": sorted(hosts), "excluded_crawl": sum(other.values()),
+            "excluded_hosts": len(other), "excluded_top": other.most_common(10),
             "only_crawl_hosts": by_host(only_c), "only_sitemap_hosts": by_host(only_s),
             "only_crawl_sample": sorted(only_c)[:25], "only_sitemap_sample": sorted(only_s)[:25]}
 
