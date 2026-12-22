@@ -1,8 +1,8 @@
 """Search the "hust" index from the terminal, or serve the web UI.
 
     python3 search.py "điểm chuẩn 2025"              # run V1 (first in the list), top 10
-    python3 search.py "hoc phi" --run V1 -k 5         # any run V1-V4 (chapter 4 vector space model)
-    python3 search.py "hoc phi" --run R2   # the earlier BM25 runs R1-R5 (INFOSEEK_ALL_RUNS=0 hides them)
+    python3 search.py "hoc phi" --run V1 -k 5         # vector space runs V1-V4
+    python3 search.py "hoc phi" --run R2   # TF-IDF, BM25, PageRank, feedback: R1-R5
     python3 search.py "hoc phi" --compare             # top 5 of every run side by side
     python3 search.py "tuyenr sinh"                   # prints "Ý bạn là: tuyển sinh" above the results
     python3 search.py serve [PORT]                    # http://localhost:8000 (search) and /judge (relevance judging)

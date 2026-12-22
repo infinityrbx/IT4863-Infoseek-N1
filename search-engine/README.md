@@ -74,9 +74,9 @@ V3/V4's zone weights, slope, phrase bonus and w come from `weights.json` once yo
 `evaluate.py fit`; before that they are title 0.3, h1 0.15, description 0.1, anchor 0.15,
 body 0.3, slope 0.75, phrase 0.1 and w = 0.2.
 
-**Runs R1–R5.** The earlier runs (scripted TF-IDF, BM25 from Ch07, PageRank, pseudo-relevance
-feedback from Ch06) are in `hidden_runs()` in `common.py` and are listed after V1–V4 in the CLI, the
-web UI and `evaluate.py`; set `INFOSEEK_ALL_RUNS=0` to show only V1–V4. `evaluate.py fit-bm25`
+**Runs R1–R5.** Scripted TF-IDF, BM25, BM25 over weighted zones, PageRank and pseudo-relevance
+feedback. They are in the same `runs()` list in `common.py` as V1–V4, so all nine always show in the
+CLI, the web UI and `evaluate.py`, as equal options for comparison. `evaluate.py fit-bm25`
 fits R3/R4. `build_index.py` computes PageRank (Ch11) for R4/R5; `--no-pagerank` skips it, and every
 page then gets 1.0, so R4 ranks like R3. To try another idea, add an entry to `runs()`.
 
