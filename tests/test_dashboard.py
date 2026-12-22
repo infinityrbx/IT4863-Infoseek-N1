@@ -69,8 +69,12 @@ def test_datasets_analysis_and_browse(crawler):
 
 def test_coverage_against_sitemap(crawler):
     c = data.coverage("output/hust_pages.jsonl.gz")
-    assert (c["crawl"], c["sitemap"], c["both"]) == (3, 2, 1)   # the tag archive is filtered out
-    assert c["estimate"] == 6
+    # the tag archive is filtered out, and the soict page is left out: the sitemap only lists ts.hust.edu.vn
+    assert (c["crawl"], c["sitemap"], c["both"]) == (2, 2, 1)
+    assert c["sitemap_hosts"] == ["ts.hust.edu.vn"]
+    assert (c["excluded_crawl"], c["excluded_hosts"], c["excluded_top"]) == (1, 1, [("soict.hust.edu.vn", 1)])
+    assert (c["only_crawl"], c["only_sitemap"], c["coverage"]) == (1, 1, 0.5)
+    assert c["estimate"] == 4
 
 
 @pytest.mark.parametrize("ds", ["../secrets.jsonl", "output/../output/hust_summary.json", "/etc/passwd", "output/nope.jsonl"])
