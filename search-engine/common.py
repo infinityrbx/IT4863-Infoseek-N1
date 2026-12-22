@@ -23,19 +23,19 @@ INDEX = os.environ.get("ES_INDEX", "hust")
 WEIGHTS_FILE = os.path.join(HERE, "weights.json")
 
 # --------------------------------------------------------------------------- ES
-def es(method, path, body=None):
+def es(method, path, body=None, timeout=None):
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     ctype = "application/x-ndjson" if isinstance(body, bytes) else "application/json"
     req = urllib.request.Request(ES + path, data=data, method=method, headers={"Content-Type": ctype})
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         if method == "DELETE" and e.code == 404:
             return {}
         raise SystemExit(f"ES {e.code}: {e.read().decode()[:800]}")
-    except urllib.error.URLError as e:
-        raise SystemExit(f"Can't reach Elasticsearch at {ES} ({e.reason}). Start it first, see README.md.")
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise SystemExit(f"Can't reach Elasticsearch at {ES} ({getattr(e, 'reason', e)}). Start it first, see README.md.")
 
 
 # Lucene "classic" TF-IDF was removed in ES 7, so VSM is a scripted similarity (same as search-es):
@@ -340,6 +340,187 @@ def suggest(prefix: str, n: int = 6) -> list[str]:
         if len(out) >= n:
             break
     return out
+
+
+# "Did you mean" (spelling correction, Ch03 s.3). Only a suggestion: the typed query is still the one
+# that is searched and ranked, and the UI shows the correction as a link. Uses the index as it is: the
+# "vi" analyzer keeps every word in its unaccented form too, so the term dictionary of `content` is
+# the vocabulary. INFOSEEK_SPELL=0 turns it off.
+SPELL_ENABLED = os.environ.get("INFOSEEK_SPELL", "1") != "0"
+SPELL_FIELD = "content"
+SPELL_TIMEOUT = 2.0      # seconds per Elasticsearch call; on timeout or error there is no suggestion
+SPELL_MIN_FREQ = 20      # a correction must be on at least this many pages
+SPELL_PER_WORD = 3       # candidates kept per misspelled word (isolated-term correction)
+SPELL_MAX_WORDS = 3      # at most this many misspelled words in one query
+_WORD = re.compile(r"\w+")
+
+
+def edit_distance(a: str, b: str) -> int:
+    """Damerau-Levenshtein distance (Ch03 s.3.3): insert, delete, substitute, swap two neighbours."""
+    prev2, prev = None, list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if prev2 is not None and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def _word_score(typed: str, cand: str, freq: int) -> float:
+    """Noisy channel in log10: log P(cand) - cost of each edit. Fewer edits first, then the more common word."""
+    import math
+    return math.log10(freq) - 2.0 * edit_distance(typed, cand)
+
+
+_TONE_KEY = re.compile(r"(?<=[aeiouy])([aeiouyw]*[^aeiouyw]{0,2}?)[sfrxj]$|(?<=[aeiouy])[sfrxj](?=[aeiouyw]*[cmnptgh]{0,2}$)")
+
+
+def untelex(w: str) -> str:
+    """The unaccented word meant by a Telex-typed one, where the accent keys were left in:
+    "tuyenr" -> "tuyen" (tuyển), "hocj" -> "hoc" (học), "tieesng" -> "tieng" (tiếng), "dduowngf" -> "duong"."""
+    s = w.replace("dd", "d")
+    s = _TONE_KEY.sub(lambda m: m.group(1) or "", s, count=1)          # s f r x j: the tone mark
+    s = re.sub(r"([aeo])\1", r"\1", s)                                  # aa ee oo: â ê ô
+    s = re.sub(r"([aou])w", r"\1", s).replace("w", "u")                 # aw ow uw (w): ă ơ ư
+    return s
+
+
+def _misspelled(words: list[str]) -> dict:
+    """Isolated-term correction. For each word (unaccented) that no page contains, the best few
+    corrections: words of the term dictionary at most two edits away, and the word meant if it was
+    typed in Telex with the accent keys left in. {word index: [(correction, score), ...]}."""
+    ask = {i: w for i, w in enumerate(words) if len(w) >= 3 and w.isalpha()}   # skip codes like k68, 2025
+    if not ask:
+        return {}
+    body = {"size": 0, "suggest": {f"w{i}": {"text": w, "term": {
+        "field": SPELL_FIELD, "suggest_mode": "missing", "size": 25, "max_edits": 2, "prefix_length": 1,
+        "min_word_length": 3, "accuracy": 0.3, "string_distance": "damerau_levenshtein"}} for i, w in ask.items()}}
+    # Elasticsearch's suggester never offers words of one or two letters ("kys" -> "ky"), so the
+    # Telex reading is looked up on its own: is the typed word on any page, and the Telex word?
+    telex = {i: untelex(w) for i, w in ask.items() if untelex(w) != w}
+    count = lambda t: {"size": 0, "track_total_hits": True, "query": {"term": {SPELL_FIELD: t}}}  # noqa: E731
+    reqs = [body] + [count(t) for i in telex for t in (ask[i], telex[i])]
+    lines = "".join(json.dumps(x) + "\n" for r in reqs for x in ({}, r))
+    resp = es("POST", f"/{INDEX}/_msearch", lines.encode(), timeout=SPELL_TIMEOUT)["responses"]
+    sug = resp[0].get("suggest", {})
+    df = [r.get("hits", {}).get("total", {}).get("value", 0) for r in resp[1:]]
+    out = {}
+    for i, w in ask.items():
+        cands = {}
+        for entry in sug.get(f"w{i}", []):
+            for o in entry["options"]:
+                c = o["text"]
+                # unaccented, letters only: every page word is also indexed in this form;
+                # and at most one edit for short words ("dkhp" is not "diep")
+                if (c == fold(c) and c.isalpha() and o["freq"] >= SPELL_MIN_FREQ
+                        and edit_distance(w, c) <= (1 if len(w) <= 4 else 2)):
+                    cands[c] = _word_score(w, c, o["freq"])
+        if i in telex:
+            k = 2 * list(telex).index(i)
+            if df[k]:          # the typed word is on some page: not a typo
+                continue
+            if df[k + 1] >= SPELL_MIN_FREQ:   # a likely slip, so it costs half an edit
+                import math
+                cands[telex[i]] = max(cands.get(telex[i], -99), math.log10(df[k + 1]) - 1.0)
+        if cands:
+            out[i] = sorted(cands.items(), key=lambda kv: -kv[1])[:SPELL_PER_WORD]
+    return out
+
+
+def _accented(words: list[str], which: set) -> dict:
+    """The usual written form of the words at positions `which` ("tuyen" -> "tuyển"), read from the
+    highlighted text of pages that contain the corrected query. Where the words occur as a phrase,
+    the phrase decides ("ky tuc xa" -> "ký túc xá", not "kỹ tục xá"); otherwise each word alone.
+    Returns {position: word}."""
+    import collections
+    text = " ".join(words)
+    phrase = {"match_phrase": {SPELL_FIELD: {"query": text}}}
+    body = {"size": 10, "_source": False, "query": {"bool": {
+        "must": {"match": {SPELL_FIELD: {"query": text, "operator": "and"}}}, "should": phrase}},
+        "highlight": {"pre_tags": ["\x01"], "post_tags": ["\x02"], "fields": {
+            SPELL_FIELD: {"fragment_size": 80, "number_of_fragments": 5}}}}
+    as_phrase, alone = collections.Counter(), collections.defaultdict(collections.Counter)
+    for h in es("POST", f"/{INDEX}/_search", body, timeout=SPELL_TIMEOUT)["hits"]["hits"]:
+        for frag in h.get("highlight", {}).get(SPELL_FIELD, []):
+            frag = unicodedata.normalize("NFC", frag.lower())
+            # runs of highlighted words next to each other, e.g. "\x01ký\x02 \x01túc\x02 \x01xá\x02"
+            for run in re.findall(r"\x01[^\x02]+\x02(?:[\s\-,]*\x01[^\x02]+\x02)*", frag):
+                got = _WORD.findall(run)
+                for w in got:
+                    alone[fold(w)][w] += 1
+                for k in range(len(got) - len(words) + 1):
+                    if [fold(w) for w in got[k:k + len(words)]] == words:
+                        as_phrase[tuple(got[k:k + len(words)])] += 1
+    if as_phrase:
+        best = as_phrase.most_common(1)[0][0]
+        return {i: best[i] for i in which}
+    return {i: alone[words[i]].most_common(1)[0][0] for i in which if alone.get(words[i])}
+
+
+def _count_lines(text: str) -> list[dict]:
+    and_q = {"match": {SPELL_FIELD: {"query": text, "operator": "and"}}}
+    phrase_q = {"match_phrase": {SPELL_FIELD: {"query": text, "slop": 1}}}
+    return [{}, {"size": 0, "track_total_hits": True, "query": and_q},
+            {}, {"size": 0, "track_total_hits": True, "query": phrase_q}]
+
+
+@functools.lru_cache(maxsize=1024)
+def did_you_mean(q: str) -> dict | None:
+    """A corrected query, or None when every word occurs in the collection (accents optional) or no
+    correction is found. Returns {"q": corrected text, "parts": [[text, corrected?], ...]}.
+    Context-sensitive (Ch03 s.3.5): of the combinations of per-word candidates, the one with the best
+    word scores plus a bonus for how many pages contain all its words, and contain them as a phrase.
+    It must match at least one page. A query typed without accents gets its accents back
+    ("dang ky hocj phan" -> "đăng ký học phần"), so the suggestion does not mix the two styles."""
+    import itertools
+    import math
+    if not SPELL_ENABLED:
+        return None
+    spans = [(m.start(), m.end()) for m in _WORD.finditer(q)][:12]
+    words = [fold(q[a:b]) for a, b in spans]
+    try:
+        bad = _misspelled(words)
+        if not bad or len(bad) > SPELL_MAX_WORDS:
+            return None
+        combos = [dict(zip(bad, pick)) for pick in itertools.product(*bad.values())]
+        texts = [" ".join(c.get(i, (w,))[0] for i, w in enumerate(words)) for c in combos]
+        lines = "".join(json.dumps(x) + "\n" for t in texts for x in _count_lines(t))
+        resp = es("POST", f"/{INDEX}/_msearch", lines.encode(), timeout=SPELL_TIMEOUT)["responses"]
+        n = [r.get("hits", {}).get("total", {}).get("value", 0) for r in resp]
+        scored = [(sum(s for _, s in c.values()) + 0.5 * math.log10(n[2 * k]) + math.log10(1 + n[2 * k + 1]), c)
+                  for k, c in enumerate(combos) if n[2 * k] > 0]
+        if not scored:
+            return None
+        best = max(scored, key=lambda x: x[0])[1]
+        fixed_words = [best[i][0] if i in best else w for i, w in enumerate(words)]
+        typed_accents = any(q[a:b].lower() != fold(q[a:b]) for a, b in spans)
+        restore = set(best) if typed_accents else set(range(len(words)))
+        accents = _accented(fixed_words, restore)
+    except (Exception, SystemExit):   # Elasticsearch slow or down: no suggestion, search is unaffected
+        return None
+    parts, pos = [], 0
+    for i, (a, b) in enumerate(spans):
+        if i not in restore:
+            continue
+        new = accents.get(i, fixed_words[i])
+        if i not in best and new == q[a:b].lower():
+            continue   # unchanged word: keep it as typed (case included)
+        if a > pos:
+            parts.append([q[pos:a], False])
+        parts.append([new, i in best])
+        pos = b
+    if pos < len(q):
+        parts.append([q[pos:], False])
+    # neighbouring unchanged pieces read better as one
+    merged = []
+    for t, f in parts:
+        if merged and not f and not merged[-1][1]:
+            merged[-1][0] += t
+        else:
+            merged.append([t, f])
+    return {"q": "".join(t for t, _ in merged), "parts": merged}
 
 
 # --------------------------------------------------------------------------- text

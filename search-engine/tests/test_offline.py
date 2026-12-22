@@ -107,3 +107,42 @@ def test_title_suggestions_can_be_turned_off(monkeypatch):
     monkeypatch.setattr(common, "es", lambda *a, **k: called.append(a))
     monkeypatch.setattr(common, "SUGGEST_ENABLED", False)
     assert common.suggest("tuyển sinh") == [] and not called
+
+
+def test_edit_distance_counts_a_swap_as_one_edit():
+    assert common.edit_distance("sihn", "sinh") == 1
+    assert common.edit_distance("tuyenr", "tuyen") == 1
+    assert common.edit_distance("hocc", "hoac") == 1
+    assert common.edit_distance("dkhp", "diep") == 2
+
+
+def test_untelex_drops_accent_keys_left_in():
+    assert common.untelex("tuyenr") == "tuyen"
+    assert common.untelex("hocj") == "hoc"
+    assert common.untelex("tieesng") == "tieng"
+    assert common.untelex("dduowngf") == "duong"
+    assert common.untelex("kys") == "ky"
+    assert common.untelex("sinh") == "sinh"
+
+
+def test_did_you_mean_is_quiet_when_elasticsearch_fails(monkeypatch):
+    def down(*a, **k):
+        raise SystemExit("Can't reach Elasticsearch")
+    monkeypatch.setattr(common, "es", down)
+    common.did_you_mean.cache_clear()
+    assert common.did_you_mean("tuyenr sinh") is None
+
+
+def test_did_you_mean_can_be_turned_off(monkeypatch):
+    called = []
+    monkeypatch.setattr(common, "es", lambda *a, **k: called.append(a))
+    monkeypatch.setattr(common, "SPELL_ENABLED", False)
+    common.did_you_mean.cache_clear()
+    assert common.did_you_mean("tuyenr sinh") is None and not called
+
+
+def test_did_you_mean_skips_numbers_and_codes(monkeypatch):
+    called = []
+    monkeypatch.setattr(common, "es", lambda *a, **k: called.append(a))
+    common.did_you_mean.cache_clear()
+    assert common.did_you_mean("K70 2025") is None and not called
