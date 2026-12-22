@@ -227,7 +227,7 @@
     <div class="card" style="margin-top:16px">
       <div class="row" style="justify-content:space-between"><h3 style="margin:0">Coverage against the sitemap</h3>
         <div class="row"><select id="covSitemap" aria-label="Sitemap dataset"></select><button class="btn" id="covGo">Compare</button></div></div>
-      <p class="muted" style="margin:8px 0 0">Which pages the crawl found that the CMS sitemap lists, and a Lincoln–Petersen estimate of the site's size (|crawl|·|sitemap| / |both|; rough, since the two samples are not independent).</p>
+      <p class="muted" style="margin:8px 0 0">Which pages the crawl found that the CMS sitemap lists, and a Lincoln–Petersen estimate of the size of the hosts the sitemap covers (|crawl|·|sitemap| / |both|; rough, since the two samples are not independent). Crawl pages on other hosts are left out, since the sitemap says nothing about them.</p>
       <div id="covOut"></div>
     </div>
   </section>
@@ -655,9 +655,13 @@ $("#covGo").onclick = async () => {
   $("#covOut").innerHTML = `<div class="empty">Comparing…</div>`;
   try {
     const c = await api("coverage", {ds: $("#anDs").value, sitemap: $("#covSitemap").value});
-    $("#covOut").innerHTML = `<div class="tiles" style="margin-top:14px">${tile(fmt(c.crawl), "crawl URLs") + tile(fmt(c.sitemap), "sitemap URLs (filtered)") + tile(fmt(c.both), "in both") +
-      tile(fmt(c.only_crawl), "only in crawl") + tile(fmt(c.only_sitemap), "only in sitemap") + tile(c.estimate ? "≈ " + fmt(c.estimate) : "n/a", "Lincoln–Petersen estimate")}</div>
-      <div class="grid g2">${chart("Only in sitemap, by host", hbars(c.only_sitemap_hosts), "Pages the crawl never reached.")}${chart("Only in crawl, by host", hbars(c.only_crawl_hosts), "Pages the sitemap does not declare.")}</div>
+    const hosts = c.sitemap_hosts.length <= 2 ? c.sitemap_hosts.join(", ") : `${c.sitemap_hosts.length} hosts`;
+    const pct = c.coverage == null ? "n/a" : (100 * c.coverage).toFixed(1) + "%";
+    $("#covOut").innerHTML = `<p class="muted" style="margin:10px 0 0">Compared on <b>${esc(hosts)}</b>, the host${c.sitemap_hosts.length === 1 ? "" : "s"} the sitemap lists.${c.excluded_crawl ? ` ${fmt(c.excluded_crawl)} crawl URLs on ${fmt(c.excluded_hosts)} other hosts are left out.` : ""}</p>
+      <div class="tiles" style="margin-top:14px">${tile(fmt(c.crawl), "crawl URLs on " + esc(hosts)) + tile(fmt(c.sitemap), "sitemap URLs (filtered)") + tile(fmt(c.both), `in both · ${pct} of sitemap`) +
+      tile(fmt(c.only_crawl), "only in crawl") + tile(fmt(c.only_sitemap), "only in sitemap") + tile(c.estimate ? "≈ " + fmt(c.estimate) : "n/a", "Lincoln–Petersen estimate, " + esc(hosts))}</div>
+      <div class="grid g2">${chart("Only in sitemap, by host", c.only_sitemap_hosts.length ? hbars(c.only_sitemap_hosts) : `<div class="empty">None</div>`, "Pages the crawl never reached.")}${chart("Only in crawl, by host", c.only_crawl_hosts.length ? hbars(c.only_crawl_hosts) : `<div class="empty">None</div>`, "Pages on the sitemap's hosts that the sitemap does not declare.")}</div>
+      ${c.excluded_crawl ? `<details><summary>Crawl URLs left out: hosts the sitemap does not cover (${fmt(c.excluded_hosts)})</summary>${hbars(c.excluded_top)}${c.excluded_hosts > c.excluded_top.length ? `<div class="faint">Top ${c.excluded_top.length} of ${fmt(c.excluded_hosts)} hosts.</div>` : ""}</details>` : ""}
       <details><summary>Sample URLs only in the sitemap</summary><div class="mono">${c.only_sitemap_sample.map(esc).join("<br>")}</div></details>`;
   } catch (err) { $("#covOut").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
 };
