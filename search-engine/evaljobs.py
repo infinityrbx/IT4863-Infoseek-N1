@@ -1,7 +1,7 @@
 """Run the evaluate.py steps from the judging page, one at a time, in the background.
 
 The page can start three jobs:
-    pool   python3 evaluate.py pool                     (top 10 of V1-V4 for every query)
+    pool   python3 evaluate.py pool                     (top 10 of every run for every query)
     fit    python3 evaluate.py fit, then pool again     (the fitted V3/V4 may rank new pages)
     eval   python3 evaluate.py eval --split <split>     (metrics table -> eval/results*.md)
 

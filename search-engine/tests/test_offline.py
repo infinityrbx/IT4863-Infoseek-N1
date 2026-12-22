@@ -15,16 +15,10 @@ def test_fold_strips_vietnamese_diacritics():
     assert common.terms("Điểm chuẩn, 2025!") == ["diem", "chuan", "2025"]
 
 
-def test_all_runs_are_listed_unless_turned_off(monkeypatch):
-    monkeypatch.delenv("INFOSEEK_ALL_RUNS", raising=False)
+def test_all_nine_runs_are_listed(monkeypatch):
+    monkeypatch.setenv("INFOSEEK_ALL_RUNS", "0")   # the old switch that hid R1-R5 has no effect any more
     assert list(common.runs()) == ["V1", "V2", "V3", "V4", "R1", "R2", "R3", "R4", "R5"]
-    monkeypatch.setenv("INFOSEEK_ALL_RUNS", "0")
-    assert list(common.runs()) == ["V1", "V2", "V3", "V4"]
-    assert all(r["sim"] == "lnc" for r in common.runs().values())
     assert common.FIRST_RUN == "V1" and common.BASELINE_RUN == "V1"
-    assert list(common.runs(include_hidden=True))[4:] == ["R1", "R2", "R3", "R4", "R5"]
-    monkeypatch.setenv("INFOSEEK_ALL_RUNS", "1")
-    assert "R2" in common.runs()
 
 
 def test_zone_weights_sum_to_one(monkeypatch, tmp_path):
@@ -52,7 +46,7 @@ def test_lnc_query_is_sum_of_normalized_zone_cosines(monkeypatch):
 
 
 def test_r4_adds_pagerank_and_host_filter():
-    q = common.build_query("điểm chuẩn", common.runs(include_hidden=True)["R4"], host="ts.hust.edu.vn")
+    q = common.build_query("điểm chuẩn", common.runs()["R4"], host="ts.hust.edu.vn")
     fs = q["function_score"]
     assert fs["functions"][0]["field_value_factor"]["field"] == "pagerank"
     assert fs["query"]["bool"]["filter"] == [{"term": {"host": "ts.hust.edu.vn"}}]

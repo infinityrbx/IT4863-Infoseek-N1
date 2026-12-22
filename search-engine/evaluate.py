@@ -233,7 +233,7 @@ def cmd_fit_bm25(a):
     if not qs:
         raise SystemExit("No judged train queries yet.")
     zones, _ = load_weights()
-    base = dict(runs(include_hidden=True)["R3"])
+    base = dict(runs()["R3"])
     grid = [0, 0.5, 1, 1.5, 2, 3, 5, 8]
 
     def score(z, pr=0):

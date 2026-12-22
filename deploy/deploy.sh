@@ -9,7 +9,7 @@
 #   2. installs requirements into the server's .venv-docker (no-op when nothing changed)
 #   3. rebuilds the index when REBUILD_INDEX=true
 #   4. restarts the infoseek-web container and checks that search answers, then pools the
-#      top 10 of V1-V4 for every query so the /judge page has pages to judge
+#      top 10 of every run for every query so the /judge page has pages to judge
 #   5. restarts the crawler dashboard (infoseek-crawler) if it exists and no crawl is running in it
 set -euo pipefail
 
@@ -70,7 +70,7 @@ print(json.load(urllib.request.urlopen('http://127.0.0.1:8089/api/runs')).get('c
   docker restart infoseek-crawler >/dev/null
 }
 
-pool_for_judging() {  # the /judge page needs the top 10 of V1-V4 for every query; judging stays manual
+pool_for_judging() {  # the /judge page needs the top 10 of every run for every query; judging stays manual
   echo "== 4b. pool the top 10 of every run for judging"
   if in_python .venv-docker/bin/python evaluate.py pool | tail -2; then :; else
     echo "   pooling failed (the site is deployed anyway); use 'Tạo lại pool' on /judge"

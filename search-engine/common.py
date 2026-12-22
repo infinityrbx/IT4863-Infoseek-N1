@@ -1,11 +1,10 @@
 """Shared pieces: Elasticsearch access, index settings, and the ranking runs.
 
 Every ranking idea is one entry in runs(), so search.py, the web UI and evaluate.py all rank
-the same way. The main runs use methods from lecture chapters 4 (term weighting, vector space model)
-and 5 (evaluation): V1-V4 are SMART lnc.ltc cosine scoring with
+the same way. All nine runs are there to be compared: V1-V4 are SMART lnc.ltc cosine scoring with
 pivoted length normalization, weighted zone scoring, a phrase-first query parser and the static
-quality net score g(d) + sim(q, d). The earlier runs R1-R5 (BM25 from Ch07, PageRank feedback
-from Ch06) are listed after them; INFOSEEK_ALL_RUNS=0 hides them again.
+quality net score g(d) + sim(q, d); R1-R5 are TF-IDF, BM25, BM25 over weighted zones, PageRank and
+pseudo-relevance feedback.
 """
 from __future__ import annotations
 
@@ -120,13 +119,12 @@ def load_vsm_weights() -> dict:
     return v
 
 
-def runs(include_hidden: bool | None = None):
-    """The ranking runs: the Ch04 VSM runs V1-V4, then the earlier runs R1-R5.
-    INFOSEEK_ALL_RUNS=0 (or include_hidden=False) lists only V1-V4."""
-    if include_hidden is None:
-        include_hidden = os.environ.get("INFOSEEK_ALL_RUNS", "1") != "0"
+def runs() -> dict:
+    """The nine ranking runs, all equal options for comparison: V1-V4 (lnc.ltc vector space
+    scoring) and R1-R5 (TF-IDF, BM25, PageRank, feedback)."""
     v = load_vsm_weights()
-    visible = {
+    zones, pr = load_weights()
+    return {
         "V1": {"desc": "Độ tương tự cosine SMART lnc.ltc, tiêu đề + nội dung", "sim": "lnc",
                "zones": {"title": 0.3, "content": 0.7}, "slope": 1.0},
         "V2": {"desc": "V1 + chuẩn hóa độ dài có điểm xoay (pivoted)", "sim": "lnc",
@@ -135,20 +133,6 @@ def runs(include_hidden: bool | None = None):
                "sim": "lnc", "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"]},
         "V4": {"desc": "V3 + điểm chất lượng tĩnh theo số liên kết đến: net-score = sim(q, d) + w·g(d)", "sim": "lnc",
                "zones": v["zones"], "slope": v["slope"], "phrase": v["phrase"], "g": v["g"]},
-    }
-    if not include_hidden:
-        return visible
-    return {**visible, **hidden_runs()}
-
-
-def all_runs():
-    return runs(include_hidden=True)
-
-
-def hidden_runs():
-    """Earlier runs outside chapters 4-5 (BM25, PageRank, feedback). Listed unless INFOSEEK_ALL_RUNS=0."""
-    zones, pr = load_weights()
-    return {
         "R1": {"desc": "VSM TF-IDF, title x2", "sim": "vsm", "zones": {"title": 2, "content": 1},
                "combine": "best_fields"},
         "R2": {"desc": "BM25, title x2", "sim": "bm25", "zones": {"title": 2, "content": 1},
@@ -297,7 +281,7 @@ def build_query(q: str, run: dict, host: str | None = None) -> dict:
 def search(q: str, run_name: str = FIRST_RUN, k: int = 10, host: str | None = None, highlight=None,
            source=("title", "url", "host", "published", "content"), run: dict | None = None, offset: int = 0):
     """Run one query. Returns the ES hits object. `run` overrides RUNS[run_name] (used for fitting)."""
-    run = run or all_runs()[run_name]
+    run = run or runs()[run_name]
     query = build_query(q, run, host)
     if run.get("prf"):
         # Pseudo-relevance feedback (Rocchio-style): pages that look like the first-pass top n get a bonus.
